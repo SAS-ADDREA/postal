@@ -13,20 +13,15 @@ module Postal
 
       def use
         retried = false
-        do_not_checkin = false
+        connection = nil
         begin
-          # `retry` re-runs this block but `ensure` only runs once at the end,
-          # so reset the flag for each attempt.
-          do_not_checkin = false
           connection = checkout
 
           yield connection
         rescue Mysql2::Error => e
           if e.message =~ /(lost connection|gone away|not connected)/i
-            # If the connection has failed for a connectivity reason
-            # we won't add it back in to the pool so that it'll reconnect
-            # next time.
-            do_not_checkin = true
+            # A failed checkout on retry must not return the previous client to the pool.
+            connection = nil
 
             # If we haven't retried yet, we'll retry the block once more.
             if retried == false
@@ -37,7 +32,7 @@ module Postal
 
           raise
         ensure
-          checkin(connection) unless do_not_checkin
+          checkin(connection) if connection
         end
       end
 

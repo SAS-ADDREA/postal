@@ -53,6 +53,23 @@ describe Postal::MessageDB::ConnectionPool do
       expect(clients_seen.uniq.size).to eq 2
     end
 
+    it "leaves the pool empty if the initial checkout fails" do
+      allow(pool).to receive(:establish_connection).and_raise(Mysql2::Error, "Too many connections")
+
+      expect { pool.use { raise "unexpected yield" } }.to raise_error(Mysql2::Error, "Too many connections")
+      expect(pool.connections).to be_empty
+    end
+
+    it "discards the failed client if checking out its replacement raises" do
+      pool.connections << double("failed client")
+      allow(pool).to receive(:establish_connection).and_raise(Mysql2::Error, "Too many connections")
+
+      expect do
+        pool.use { raise Mysql2::Error, "lost connection to server" }
+      end.to raise_error(Mysql2::Error, "Too many connections")
+      expect(pool.connections).to be_empty
+    end
+
     it "checks in the connection used by a successful retry" do
       attempts = 0
       connection = nil

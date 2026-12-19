@@ -5,12 +5,32 @@ module SMTPClient
 
     attr_reader :hostname
     attr_reader :port
-    attr_accessor :ssl_mode
+    attr_reader :username
+    attr_reader :password
+    attr_reader :ssl_mode
 
-    def initialize(hostname, port: 25, ssl_mode: SSLModes::AUTO)
+    def initialize(hostname, port: 25, ssl_mode: SSLModes::AUTO, username: nil, password: nil)
       @hostname = hostname
       @port = port
-      @ssl_mode = ssl_mode
+      @ssl_mode = ssl_mode == "STARTLS" ? SSLModes::STARTTLS : ssl_mode
+      @username = username
+      @password = password
+      return unless authentication?
+
+      raise ArgumentError, "Incomplete SMTP credentials" if username.blank? || password.blank?
+
+      @ssl_mode = SSLModes::STARTTLS if @ssl_mode == SSLModes::AUTO
+      return if [SSLModes::STARTTLS, SSLModes::TLS].include?(@ssl_mode)
+
+      raise ArgumentError, "SMTP authentication requires TLS"
+    end
+
+    def authentication?
+      !@username.nil? || !@password.nil?
+    end
+
+    def inspect
+      "#<#{self.class} #{@hostname}:#{@port} ssl_mode=#{@ssl_mode} authentication=#{authentication?}>"
     end
 
     # Return all IP addresses for this server by resolving its hostname.

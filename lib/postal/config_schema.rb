@@ -4,6 +4,40 @@ require "uri"
 
 module Postal
 
+  # Configuration loads before the Rails autoloader and SMTP client classes.
+  def self.parse_smtp_relay(value)
+    uri = URI.parse(value)
+    port = uri.port || 25
+    unless uri.scheme == "smtp" && !uri.host.to_s.empty? && (1..65_535).cover?(port) &&
+           ["", "/"].include?(uri.path) && uri.fragment.nil?
+      raise ArgumentError, "Invalid SMTP relay address"
+    end
+
+    query = CGI.parse(uri.query.to_s)
+    modes = query.fetch("ssl_mode", [])
+    mode = modes.first.to_s
+    mode = "Auto" if mode.empty?
+    mode = "STARTTLS" if mode == "STARTLS"
+    unless (query.keys - ["ssl_mode"]).empty? && modes.size <= 1 && %w[Auto None STARTTLS TLS].include?(mode)
+      raise ArgumentError, "Invalid SMTP relay TLS options"
+    end
+
+    relay = { host: uri.host, port: port, ssl_mode: mode }
+    return relay unless uri.userinfo
+
+    # Decode URI userinfo exactly once. A literal plus is not a space.
+    username, password = [uri.user, uri.password].map { |part| CGI.unescapeURIComponent(part.to_s) }
+    if [username, password].any? { |part| !part.valid_encoding? || part.strip.empty? || part.match?(/[[:cntrl:]]/) }
+      raise ArgumentError, "SMTP relay requires a valid username and password"
+    end
+    raise ArgumentError, "SMTP relay authentication requires TLS" if mode == "None"
+
+    relay.merge(username: username, password: password)
+  rescue URI::Error
+    # URI exceptions can include the entire input, including credentials.
+    raise ArgumentError, "Invalid SMTP relay address", cause: nil
+  end
+
   # REMEMBER: If you change the schema, remember to regenerate the configuration docs
   # using the rake command below:
   #
@@ -74,16 +108,8 @@ module Postal
 
       string :smtp_relays do
         array
-        description "An array of SMTP relays in the format of smtp://host:port"
-        transform do |value|
-          uri = URI.parse(value)
-          query = uri.query ? CGI.parse(uri.query) : {}
-          {
-            host: uri.host,
-            port: uri.port || 25,
-            ssl_mode: query["ssl_mode"]&.first || "Auto"
-          }
-        end
+        description "SMTP relay URLs (smtp://host:port or smtp://user:password@host:port). LOGIN requires verified STARTTLS by default or implicit TLS with ?ssl_mode=TLS."
+        transform { |value| Postal.parse_smtp_relay(value) }
       end
 
       string :trusted_proxies do

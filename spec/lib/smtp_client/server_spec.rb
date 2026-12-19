@@ -8,8 +8,32 @@ module SMTPClient
     let(:hostname) { "example.com" }
     let(:port) { 25 }
     let(:ssl_mode) { SSLModes::AUTO }
+    let(:username) { nil }
+    let(:password) { nil }
 
-    subject(:server) { described_class.new(hostname, port: port, ssl_mode: ssl_mode) }
+    subject(:server) { described_class.new(hostname, port: port, ssl_mode: ssl_mode, username: username, password: password) }
+
+    describe "attributes" do
+      context "when credentials are provided" do
+        let(:username) { "relay-user" }
+        let(:password) { "relay-pass" }
+
+        it "redacts both credentials from inspection" do
+          expect(server.inspect).not_to include(username)
+          expect(server.inspect).not_to include(password)
+        end
+
+        it "rejects insecure or unknown modes" do
+          %w[None typo].each do |mode|
+            expect { described_class.new(hostname, ssl_mode: mode, username: username, password: password) }.to raise_error(ArgumentError)
+          end
+        end
+
+        it "stores the relay credentials" do
+          expect(server).to have_attributes(username: "relay-user", password: "relay-pass")
+        end
+      end
+    end
 
     describe "#endpoints" do
       context "when there are A and AAAA records" do

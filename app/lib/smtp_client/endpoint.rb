@@ -6,6 +6,9 @@ module SMTPClient
     class SMTPSessionNotStartedError < StandardError
     end
 
+    class RelayAuthenticationError < StandardError
+    end
+
     attr_reader :server
     attr_reader :ip_address
     attr_accessor :smtp_client
@@ -52,6 +55,10 @@ module SMTPClient
     #
     # @return [Net::SMTP]
     def start_smtp_session(source_ip_address: nil, allow_ssl: true)
+      if @server.authentication? && !allow_ssl
+        raise ArgumentError, "SMTP authentication requires TLS"
+      end
+
       @smtp_client = Net::SMTP.new(@ip_address, @server.port)
       @smtp_client.open_timeout = Postal::Config.smtp_client.open_timeout
       @smtp_client.read_timeout = Postal::Config.smtp_client.read_timeout
@@ -82,7 +89,9 @@ module SMTPClient
         @smtp_client.disable_tls
       end
 
-      @smtp_client.start(@source_ip_address ? @source_ip_address.hostname : self.class.default_helo_hostname)
+      helo_hostname = @source_ip_address ? @source_ip_address.hostname : self.class.default_helo_hostname
+      @smtp_client.start(helo_hostname)
+      authenticate_relay if @server.authentication?
 
       @smtp_client
     end
@@ -133,6 +142,23 @@ module SMTPClient
       @smtp_client = nil
     end
 
+    private
+
+    def authenticate_relay
+      unless @smtp_client.secure_socket? && @smtp_client.capable_login_auth?
+        raise RelayAuthenticationError, "SMTP relay requires TLS and AUTH LOGIN"
+      end
+
+      @smtp_client.authenticate(@server.username, @server.password, :login)
+    rescue RelayAuthenticationError
+      finish_smtp_session
+      raise
+    rescue StandardError
+      # Don't persist the relay's AUTH response in logs or delivery results.
+      finish_smtp_session
+      raise RelayAuthenticationError, "SMTP relay authentication failed", cause: nil
+    end
+
     class << self
 
       # Return the default HELO hostname to present to SMTP servers that
@@ -149,6 +175,7 @@ module SMTPClient
         @ssl_context_with_verify ||= begin
           c = OpenSSL::SSL::SSLContext.new
           c.verify_mode = OpenSSL::SSL::VERIFY_PEER
+          c.verify_hostname = true
           c.cert_store = OpenSSL::X509::Store.new
           c.cert_store.set_default_paths
           c

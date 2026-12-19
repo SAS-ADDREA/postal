@@ -6,13 +6,18 @@ module SMTPClient
 
   RSpec.describe Endpoint do
     let(:ssl_mode) { SSLModes::AUTO }
-    let(:server) { Server.new("mx1.example.com", port: 25, ssl_mode: ssl_mode) }
+    let(:username) { nil }
+    let(:password) { nil }
+    let(:server) { Server.new("mx1.example.com", port: 25, ssl_mode: ssl_mode, username: username, password: password) }
     let(:ip) { "1.2.3.4" }
 
     before do
       allow(Net::SMTP).to receive(:new).and_wrap_original do |original_method, *args|
         smtp = original_method.call(*args)
         allow(smtp).to receive(:start)
+        allow(smtp).to receive(:secure_socket?).and_return(true)
+        allow(smtp).to receive(:capable_login_auth?).and_return(true)
+        allow(smtp).to receive(:authenticate)
         allow(smtp).to receive(:started?).and_return(true)
         allow(smtp).to receive(:send_message)
         allow(smtp).to receive(:finish)
@@ -88,6 +93,26 @@ module SMTPClient
           expect(endpoint.smtp_client).to have_received(:start).with(Postal::Config.postal.smtp_hostname)
         end
 
+        context "when relay credentials are provided" do
+          let(:username) { "relay-user" }
+          let(:password) { "relay-pass" }
+
+          it "rejects an explicit downgrade before opening a socket" do
+            expect { endpoint.start_smtp_session(allow_ssl: false) }.to raise_error(ArgumentError)
+            expect(Net::SMTP).not_to have_received(:new)
+          end
+
+          it "requires STARTTLS in Auto mode" do
+            expect(endpoint.start_smtp_session.starttls?).to eq :always
+          end
+
+          it "starts the SMTP client with login authentication" do
+            endpoint.start_smtp_session
+            expect(endpoint.smtp_client).to have_received(:start).with(Postal::Config.postal.smtp_hostname)
+            expect(endpoint.smtp_client).to have_received(:authenticate).with("relay-user", "relay-pass", :login)
+          end
+        end
+
         context "when the SSL mode is Auto" do
           it "enables STARTTLS auto " do
             client = endpoint.start_smtp_session
@@ -95,7 +120,7 @@ module SMTPClient
           end
         end
 
-        context "when the SSL mode is STARTLS" do
+        context "when the SSL mode is STARTTLS" do
           let(:ssl_mode) { SSLModes::STARTTLS }
 
           it "as starttls as always" do
@@ -154,6 +179,17 @@ module SMTPClient
         it "starts the SMTP client with the IP addresses hostname" do
           endpoint.start_smtp_session(source_ip_address: ip_address)
           expect(endpoint.smtp_client).to have_received(:start).with(ip_address.hostname)
+        end
+
+        context "when relay credentials are provided" do
+          let(:username) { "relay-user" }
+          let(:password) { "relay-pass" }
+
+          it "starts the SMTP client with the source hostname and login authentication" do
+            endpoint.start_smtp_session(source_ip_address: ip_address)
+            expect(endpoint.smtp_client).to have_received(:start).with(ip_address.hostname)
+            expect(endpoint.smtp_client).to have_received(:authenticate).with("relay-user", "relay-pass", :login)
+          end
         end
       end
     end

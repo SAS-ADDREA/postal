@@ -197,7 +197,8 @@ class SMTPSender < BaseSender
 
     # If we get an SSL error, we can retry a connection without
     # ssl.
-    if e.is_a?(OpenSSL::SSL::SSLError) && endpoint.server.ssl_mode == "Auto"
+    if allow_ssl && !endpoint.server.authentication? && e.is_a?(OpenSSL::SSL::SSLError) &&
+       endpoint.server.ssl_mode == SMTPClient::SSLModes::AUTO
       logger.error "SSL error (#{e.message}), retrying without SSL"
       return connect_to_endpoint(endpoint, allow_ssl: false)
     end
@@ -247,7 +248,11 @@ class SMTPSender < BaseSender
       relays = relays.filter_map do |relay|
         next unless relay.host.present?
 
-        SMTPClient::Server.new(relay.host, port: relay.port, ssl_mode: relay.ssl_mode)
+        SMTPClient::Server.new(relay.host,
+                               port: relay.port,
+                               ssl_mode: relay.ssl_mode,
+                               username: relay.username,
+                               password: relay.password)
       end
 
       @smtp_relays = relays.empty? ? nil : relays

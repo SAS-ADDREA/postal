@@ -332,6 +332,28 @@ RSpec.describe SMTPSender do
       expect(DNSResolver.local).not_to receive(:mx)
     end
 
+    it "counts each completed submission on a reused connection" do
+      primary.update!(daily_limit: 2)
+      sender.start
+      expect(SMTPProviderStatistic.count).to eq(0)
+      2.times { sender.send_message(message) }
+      expect(SMTPProviderStatistic.sole).to have_attributes(smtp_provider_id: primary.id, accepted: 2, backup: 0)
+    end
+
+    it "preserves acceptance if the statistics database write fails" do
+      allow(SMTPProviderStatistic).to receive(:upsert).and_raise(ActiveRecord::StatementInvalid, "private data")
+      expect(Postal.logger).to receive(:error).with("SMTP provider statistics unavailable (ActiveRecord::StatementInvalid)")
+      sender.start
+      expect(sender.send_message(message)).to have_attributes(type: "Sent", retry: nil)
+    end
+
+    it "attributes a backup when the first matching provider has already reached its quota" do
+      primary.reserve_attempt!
+      sender.start
+      sender.send_message(message)
+      expect(SMTPProviderStatistic.sole).to have_attributes(smtp_provider_id: backup.id, backup: 1, accepted: 1)
+    end
+
     it "reserves per submission, switching providers mid-session and deferring when full" do
       expect(sender.start.server.hostname).to eq("primary.test")
       expect(primary.reload.used_today).to eq(0)
@@ -340,6 +362,9 @@ RSpec.describe SMTPSender do
       expect(sender.endpoints.last.server.ssl_mode).to eq("TLS")
       expect(sender.send_message(message)).to have_attributes(type: "SoftFail", retry: 900, provider_deferred: true)
       expect([primary.reload.used_today, backup.reload.used_today]).to eq([1, 1])
+      expect(SMTPProviderStatistic.find_by!(smtp_provider_id: primary.id)).to have_attributes(accepted: 1, backup: 0)
+      expect(SMTPProviderStatistic.find_by!(smtp_provider_id: backup.id)).to have_attributes(accepted: 1, backup: 1)
+      expect(SMTPProviderStatistic.find_by!(smtp_provider_id: 0)).to have_attributes(attempts: 0, deferred: 1)
     end
 
     it "checks paused providers before each submission and respects restricted backup coverage" do
@@ -387,6 +412,28 @@ RSpec.describe SMTPSender do
         expect(sender.start.server.hostname).to eq("backup.test")
         expect(sender.send_message(message).type).to eq("Sent")
         expect([primary.reload.used_today, backup.reload.used_today]).to eq([0, 1])
+        expect(SMTPProviderStatistic.find_by!(smtp_provider_id: primary.id)).to have_attributes(connection_failures: 1, attempts: 0)
+        expect(SMTPProviderStatistic.find_by!(smtp_provider_id: backup.id)).to have_attributes(accepted: 1, backup: 1)
+      end
+    end
+
+    {
+      Net::SMTPServerBusy => :temporary,
+      Net::SMTPFatalError => :permanent,
+      Net::ReadTimeout => :uncertain
+    }.each do |error, counter|
+      context "with #{error} during submission" do
+        let(:smtp_send_message_error) { proc { error.new("synthetic") } }
+
+        it "records one #{counter} outcome without using the backup" do
+          sender.start
+          sender.send_message(message)
+          row = SMTPProviderStatistic.sole
+          expect(row.smtp_provider_id).to eq(primary.id)
+          expect(row.attempts).to eq(1)
+          expect(row[counter]).to eq(1)
+          expect(row.backup).to eq(0)
+        end
       end
     end
 
@@ -398,6 +445,7 @@ RSpec.describe SMTPSender do
         expect(endpoint).to receive(:send_message).with(anything, anything, anything, retry_on_connection_error: false).once.and_raise(Errno::EPIPE)
         expect(sender.send_message(message).type).to eq("SoftFail")
         expect([primary.reload.used_today, backup.reload.used_today]).to eq([1, 0])
+        expect(SMTPProviderStatistic.sole).to have_attributes(uncertain: 1, temporary: 0, attempts: 1)
         expect(sender.endpoints.size).to eq(1)
       end
     end

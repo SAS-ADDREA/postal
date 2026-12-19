@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_233000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_002000) do
   create_table "additional_route_endpoints", id: :integer, charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.integer "route_id"
     t.string "endpoint_type"
@@ -274,6 +274,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_233000) do
     t.datetime "last_used_at"
     t.datetime "created_at"
     t.datetime "updated_at"
+  end
+
+  create_table "smtp_provider_statistics", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.date "day", null: false
+    t.bigint "smtp_provider_id", null: false
+    t.bigint "accepted", default: 0, null: false
+    t.bigint "temporary", default: 0, null: false
+    t.bigint "permanent", default: 0, null: false
+    t.bigint "uncertain", default: 0, null: false
+    t.bigint "backup", default: 0, null: false
+    t.bigint "connection_failures", default: 0, null: false
+    t.bigint "deferred", default: 0, null: false
+    t.index ["day", "smtp_provider_id"], name: "smtp_provider_daily", unique: true
   end
 
   create_table "smtp_providers", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|

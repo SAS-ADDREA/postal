@@ -1,0 +1,105 @@
+- page_title << "Provider statistics"
+- outcomes = { accepted: "Accepted", temporary: "Temporary", permanent: "Permanent", uncertain: "Uncertain" }
+- columns = { attempts: "Attempts" }.merge(outcomes).merge(backup: "Backup", connection_failures: "Connect errors")
+.pageHeader
+  %h1.pageHeader__title SMTP providers
+.smtpRouting.smtpProviders.smtpStats
+  = link_to "← Manage providers", smtp_providers_path, class: "u-link"
+  .smtpRouting__heading
+    %div
+      %h2= @selected_id ? @names.fetch(@selected_id) : "All providers"
+      %p= "#{@range.first.strftime('%d %b %Y')} – #{@range.last.strftime('%d %b %Y')} · UTC · All organizations"
+    %nav.smtpStats__period{ "aria-label" => "Reporting period" }
+      - [7, 14, 30, 90].each do |days|
+        = link_to "#{days} days", statistics_smtp_providers_path(days: days, provider: @selected_id), "aria-current" => (days == @days ? "page" : nil)
+  - if @selected_id
+    = link_to "Show all providers", statistics_smtp_providers_path(days: @days), class: "u-link"
+  .smtpStats__metrics
+    - rate = @total.acceptance_rate
+    - { "Attempts" => number_with_delimiter(@total.attempts), "Accepted by relay" => number_with_delimiter(@total.accepted), "Acceptance rate" => rate ? number_to_percentage(rate, precision: 1) : "—", "Via backup" => number_with_delimiter(@total.backup) }.each do |label, value|
+      .smtpRouting__card
+        %span= label
+        %strong= value
+
+  %section.smtpRouting__card.smtpStats__section
+    .smtpStats__row
+      %h3 Daily submissions
+      .smtpStats__legend
+        - outcomes.each do |key, label|
+          %span
+            %i{ class: "smtpStats--#{key}" }
+            = "#{label} #{number_with_delimiter(@total[key])}"
+    - if @peak.zero?
+      %p.smtpStats__empty No submission results recorded in this period.
+    - else
+      .smtpStats__plot{ "aria-hidden" => "true" }
+        .smtpStats__axis
+          %span= number_with_delimiter(@peak)
+          %span 0
+        .smtpStats__bars
+          - @daily.each do |day, counts|
+            - summary = outcomes.map { |key, label| "#{label} #{counts[key]}" }.join(" · ")
+            .smtpStats__bar{ title: "#{day} · #{summary}" }
+              - outcomes.each_key do |key|
+                - if counts[key].positive?
+                  %i{ class: "smtpStats--#{key}", style: "height: #{100.0 * counts[key] / @peak}%" }
+      .smtpStats__dates
+        - @daily.keys.each_with_index do |day, index|
+          - if index.zero? || index == @days - 1 || index == @days / 2
+            %span= day.strftime("%d %b")
+    .smtpStats__foot
+      %span
+        %strong= number_with_delimiter(@total.connection_failures)
+        = @total.connection_failures == 1 ? "failed provider connection" : "failed provider connections"
+      - unless @selected_id
+        %span
+          %strong= number_with_delimiter(@total.deferred)
+          = @total.deferred == 1 ? "deferral with no provider available" : "deferrals with no provider available"
+    %p Acceptance means the relay accepted a submission. Inbox placement and later bounces are not measured.
+
+  - unless @selected_id
+    %section.smtpRouting__card.smtpStats__section
+      %h3 Provider comparison
+      - if @comparison.empty?
+        %p No managed providers to compare.
+      - else
+        %p Choose a provider to see its daily results.
+        .smtpStats__scroll{ tabindex: 0 }
+          %table
+            %thead
+              %tr
+                %th{ scope: "col" } Provider
+                - columns.each_value do |label|
+                  %th{ scope: "col" }= label
+                %th{ scope: "col" } Rate
+            %tbody
+              - @comparison.each do |id, counts|
+                %tr
+                  %th{ scope: "row" }= link_to @names.fetch(id), statistics_smtp_providers_path(days: @days, provider: id), class: "u-link"
+                  - columns.each_key do |key|
+                    %td= number_with_delimiter(counts.public_send(key))
+                  %td= counts.acceptance_rate ? number_to_percentage(counts.acceptance_rate, precision: 1) : "—"
+
+  %details.smtpRouting__card.smtpStats__section
+    %summary Daily breakdown
+    .smtpStats__scroll{ tabindex: 0 }
+      %table
+        %thead
+          %tr
+            %th{ scope: "col" } Date (UTC)
+            - columns.each_value do |label|
+              %th{ scope: "col" }= label
+            - unless @selected_id
+              %th{ scope: "col" } Deferred
+        %tbody
+          - @daily.to_a.reverse_each do |day, counts|
+            %tr
+              %th{ scope: "row" }= day
+              - columns.each_key do |key|
+                %td= number_with_delimiter(counts.public_send(key))
+              - unless @selected_id
+                %td= number_with_delimiter(counts.deferred)
+  .smtpRouting__note
+    %strong How to read these numbers
+    %p Each recorded submission counts once, including retries. Backup attempts are already included. The rate is accepted submissions divided by all recorded attempts.
+    %p Uncertain means Postal could not confirm the outcome. Connection failures and deferrals are separate events. Only managed provider traffic is counted.

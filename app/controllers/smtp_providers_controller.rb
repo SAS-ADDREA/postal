@@ -13,6 +13,29 @@ class SMTPProvidersController < ApplicationController
     @providers = SMTPProvider.ordered.to_a
   end
 
+  def statistics
+    @days = { "7" => 7, "14" => 14, "30" => 30, "90" => 90 }.fetch(params[:days], 14)
+    today = Time.now.utc.to_date
+    @range = (today - (@days - 1))..today
+    rows = SMTPProviderStatistic.where(day: @range).to_a
+    by_provider = rows.group_by(&:smtp_provider_id)
+    by_provider.delete(SMTPProviderStatistic::UNASSIGNED)
+    @names = SMTPProvider.ordered.pluck(:id, :name).to_h
+    by_provider.each_key { |id| @names[id] ||= "Removed provider ##{id}" }
+    @comparison = @names.keys.index_with { |id| SMTPProviderStatistic.totals(by_provider.fetch(id, [])) }
+
+    if params[:provider].present?
+      @selected_id = @names.keys.find { |id| id.to_s == params[:provider] }
+      return head :not_found unless @selected_id
+
+      rows = by_provider.fetch(@selected_id, [])
+    end
+    @total = SMTPProviderStatistic.totals(rows)
+    by_day = rows.group_by(&:day)
+    @daily = @range.index_with { |day| SMTPProviderStatistic.totals(by_day.fetch(day, [])) }
+    @peak = @daily.values.map(&:attempts).max
+  end
+
   def new
     @provider = SMTPProvider.new
   end

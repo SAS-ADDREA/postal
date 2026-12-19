@@ -7,7 +7,9 @@
     %div
       %h2 Delivery providers
       %p Lowest priority number first. The next eligible provider takes over before submission.
-    = link_to "Add provider", new_smtp_provider_path, class: "button"
+    .smtpProviders__title
+      = link_to "Statistics", statistics_smtp_providers_path, class: "u-link"
+      = link_to "Add provider", new_smtp_provider_path, class: "button"
 
   - if @policy.mode == "providers"
     .smtpProviders__banner

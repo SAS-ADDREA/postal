@@ -80,7 +80,9 @@ Rails.application.routes.draw do
   end
 
   resources :organizations, except: [:index]
-  resources :smtp_providers, path: "smtp-providers", except: :show
+  resources :smtp_providers, path: "smtp-providers", except: :show do
+    get :statistics, on: :collection
+  end
   get "smtp-routing" => "smtp_routing#show", as: :smtp_routing
   post "smtp-routing/preview" => "smtp_routing#preview", as: :preview_smtp_routing
   patch "smtp-routing" => "smtp_routing#update"

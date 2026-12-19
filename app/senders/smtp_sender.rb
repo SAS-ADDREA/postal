@@ -40,6 +40,7 @@ class SMTPSender < BaseSender
         if @provider_queue
           r.retry = 15.minutes.to_i
           r.provider_deferred = true
+          SMTPProviderStatistic.record(SMTPProviderStatistic::UNASSIGNED, :deferred)
           r.details = "No provider could submit this message. Check provider status, connections and daily limits."
           r.output = @connection_errors.join(", ")
           next
@@ -69,7 +70,12 @@ class SMTPSender < BaseSender
 
     rcpt_to = determine_rcpt_to_for_message(message)
     logger.info "Sending message #{message.server.id}::#{message.id} to #{rcpt_to}"
-    send_message_to_smtp_client(raw_message, mail_from, rcpt_to)
+    result = send_message_to_smtp_client(raw_message, mail_from, rcpt_to)
+    if @provider
+      event = result.submission_uncertain ? :uncertain : result.type
+      SMTPProviderStatistic.record(@provider.id, event, backup: @provider.id != @primary_provider_id)
+    end
+    result
   end
 
   def finish
@@ -104,6 +110,7 @@ class SMTPSender < BaseSender
     @current_endpoint.reset_smtp_session
 
     create_result("SoftFail", start_time) do |r|
+      r.submission_uncertain = e.is_a?(Net::ReadTimeout)
       r.details = "Temporary SMTP delivery error when sending to #{@current_endpoint}"
       r.output = e.message
       if e.message =~ /(\d+) seconds/
@@ -133,6 +140,7 @@ class SMTPSender < BaseSender
     create_result("SoftFail", start_time) do |r|
       r.type = "SoftFail"
       r.retry = true
+      r.submission_uncertain = true
       r.details = "An error occurred while sending the message to #{@current_endpoint}"
       r.output = e.message
     end
@@ -169,6 +177,7 @@ class SMTPSender < BaseSender
     policy = SMTPRoutingPolicy.current
     case policy.route_for(@domain, relays: relays)
     when :provider
+      @primary_provider_id = policy.matching_providers(@domain).first&.id
       @provider_queue = policy.provider_candidates(@domain)
       []
     when :relay
@@ -204,6 +213,7 @@ class SMTPSender < BaseSender
       rescue Resolv::ResolvError, SocketError, Timeout::Error
         @connection_errors << "Provider DNS lookup failed"
       end
+      SMTPProviderStatistic.record(@provider.id, :connection_failures)
     end
     @connection_errors << "No SMTP provider available"
     false

@@ -35,11 +35,15 @@ class SMTPRoutingPolicy < ApplicationRecord
     end
   end
 
-  def provider_candidates(domain)
+  def matching_providers(domain)
     name = Postal::SMTPRouting.normalize(domain)
     return [] unless mode == "providers" && name && domains.include?(name)
 
-    providers.select { |provider| provider.covers?(name) && provider.available? }
+    providers.select { |provider| provider.covers?(name) }
+  end
+
+  def provider_candidates(domain)
+    matching_providers(domain).select(&:available?)
   end
 
   def route_for(domain, relays: Postal::Config.postal.smtp_relays)

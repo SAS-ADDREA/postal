@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_220000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_233000) do
   create_table "additional_route_endpoints", id: :integer, charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.integer "route_id"
     t.string "endpoint_type"
@@ -274,6 +274,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_220000) do
     t.datetime "last_used_at"
     t.datetime "created_at"
     t.datetime "updated_at"
+  end
+
+  create_table "smtp_providers", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.string "name", limit: 80, null: false
+    t.string "connection_key", limit: 40, null: false
+    t.integer "priority", default: 10, null: false
+    t.boolean "enabled", default: false, null: false
+    t.boolean "all_domains", default: false, null: false
+    t.text "domain_list"
+    t.integer "daily_limit"
+    t.date "usage_day"
+    t.bigint "attempts", default: 0, null: false
+    t.integer "lock_version", default: 0, null: false
+    t.integer "updated_by_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["connection_key"], name: "index_smtp_providers_on_connection_key", unique: true
+    t.index ["name"], name: "index_smtp_providers_on_name", unique: true
   end
 
   create_table "smtp_routing_policies", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|

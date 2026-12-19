@@ -1,0 +1,78 @@
+- title = @provider.persisted? ? "Edit provider" : "Add provider"
+- page_title << title
+.pageHeader
+  %h1.pageHeader__title SMTP providers
+.smtpRouting.smtpProviders
+  = link_to "← All providers", smtp_providers_path, class: "u-link"
+  .smtpRouting__heading
+    %div
+      %h2= title
+      %p Applies across all organizations when Managed providers is selected.
+  .smtpRouting__grid
+    .smtpRouting__card
+      - if @provider.errors.any?
+        %ul.smtpRouting__warning{ role: "alert" }
+          - @provider.errors.full_messages.each do |error|
+            %li= error
+      = form_for @provider, html: { class: "smtpProviders__form" } do |f|
+        - if @provider.persisted?
+          = hidden_field_tag :revision, @provider.lock_version
+        .smtpProviders__pair
+          %div
+            = f.label :name, "Provider name"
+            = f.text_field :name, required: true, maxlength: 80, class: "input", placeholder: "Primary relay"
+          %div
+            = f.label :connection_key, "Connection alias"
+            = f.text_field :connection_key, required: true, readonly: @provider.persisted?, maxlength: 40, class: "input", placeholder: "PRIMARY", pattern: "[A-Z][A-Z0-9_]{0,39}"
+        %p Use uppercase letters, digits and underscores. The alias is permanent.
+        .smtpProviders__pair
+          %div
+            = f.label :priority, "Priority"
+            = f.number_field :priority, min: 1, max: 9999, required: true, class: "input"
+            %p Lower numbers go first.
+          %div
+            = f.label :daily_limit, "Daily limit"
+            = f.number_field :daily_limit, min: 1, max: 1000000000, class: "input", placeholder: "Unlimited"
+            %p Leave blank for no limit.
+        %fieldset.smtpRouting__samples
+          %legend Eligible destinations
+          %p Only domains selected in SMTP routing can use this provider.
+          %label.smtpRouting__choice
+            = f.radio_button :all_domains, true
+            %strong All selected domains
+          %label.smtpRouting__choice
+            = f.radio_button :all_domains, false
+            %strong Only these domains
+          .smtpProviders__domains
+            = f.label :domain_list, "Exact domains, one per line"
+            = f.text_area :domain_list, rows: 4, class: "input", placeholder: "hotmail.fr\noutlook.com", spellcheck: false
+        %label.smtpRouting__confirm
+          = f.check_box :enabled
+          %span
+            %strong Enable provider
+            %small Pausing keeps the rules and today's usage.
+        %label.smtpRouting__confirm
+          = check_box_tag :confirm, "1", false, required: true
+          Confirm these settings for all organizations.
+        .smtpRouting__actions
+          = f.submit "Save provider", class: "button"
+          = link_to "Cancel", smtp_providers_path, class: "u-link"
+    %aside.smtpRouting__side
+      .smtpRouting__card
+        %h3 Private connection
+        %p Set one environment variable on the web service and every worker. Restart those processes after changing the connection.
+        %code= @provider.connection_key.present? ? @provider.variable : "POSTAL_SMTP_PROVIDER_PRIMARY"
+        %p Its value is an authenticated SMTP URL. Keep the host, credentials and TLS settings together outside this form.
+        %p Use verified STARTTLS on port 587 or implicit TLS on port 465. Both require AUTH LOGIN.
+      .smtpRouting__note
+        %strong Fallback
+        %p To add a backup, give it a higher priority number and the same eligible domains. Equal priorities use creation order.
+      - if @provider.persisted? && !@provider.enabled? && @provider.used_today.zero?
+        .smtpRouting__card.smtpProviders__remove
+          %h3 Remove provider
+          = form_tag smtp_provider_path(@provider), method: :delete do
+            %label.smtpRouting__confirm
+              = check_box_tag :confirm, "1", false, required: true, id: "confirm_removal"
+              Remove this paused entry. Its private connection will remain.
+            = hidden_field_tag :revision, @provider.lock_version, id: nil
+            = submit_tag "Remove provider", class: "button button--danger"

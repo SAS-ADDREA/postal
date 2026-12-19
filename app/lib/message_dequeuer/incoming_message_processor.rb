@@ -199,7 +199,7 @@ module MessageDequeuer
 
     def finish_processing
       if @result.retry
-        queued_message.retry_later(@result.retry.is_a?(Integer) ? @result.retry : nil)
+        requeue_delivery
         log "message requeued for trying later, at #{queued_message.retry_after}"
         queued_message.allocate_ip_address
         queued_message.update_column(:ip_address_id, queued_message.ip_address&.id)

@@ -53,7 +53,7 @@ class SMTPRoutingController < ApplicationController
 
     @proposal.mode = mode
     @proposal.domain_list = nil
-    if mode == "selected"
+    if %w[selected providers].include?(mode)
       names = SMTPRoutingPolicy.parse_list(params.fetch(:routing_domains, ""))
       raise ArgumentError if names.empty?
 

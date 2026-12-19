@@ -1,0 +1,63 @@
+- page_title << "SMTP providers"
+.pageHeader
+  %h1.pageHeader__title SMTP providers
+.smtpRouting.smtpProviders
+  = link_to "← SMTP routing", smtp_routing_path, class: "u-link"
+  .smtpRouting__heading
+    %div
+      %h2 Delivery providers
+      %p Lowest priority number first. The next eligible provider takes over before submission.
+    = link_to "Add provider", new_smtp_provider_path, class: "button"
+
+  - if @policy.mode == "providers"
+    .smtpProviders__banner
+      %strong Managed routing is active
+      %span= "#{pluralize(@policy.domains.size, 'selected domain')} · Other domains go direct"
+      = link_to "Review routing", smtp_routing_path, class: "u-link"
+    - blocked = @policy.domains.select { |domain| @policy.provider_candidates(domain).empty? }
+    - if blocked.any?
+      %p.smtpRouting__warning= "Delivery waiting for an available provider — #{blocked.join(', ')}"
+  - else
+    .smtpProviders__banner
+      %strong Managed routing is off
+      %span Providers can be prepared without changing live delivery.
+      = link_to "Choose delivery mode", smtp_routing_path, class: "u-link"
+
+  - if @providers.empty?
+    .smtpRouting__card
+      %h3 Add your first provider
+      %p Create a paused entry, configure its private connection and enable it when ready.
+      %p Each provider needs a distinct connection alias. You can list the same domain on two providers for fallback.
+  - else
+    %ol.smtpProviders__list
+      - @providers.each do |provider|
+        - server = provider.server
+        - status = !provider.enabled? ? "Paused" : !server ? "Missing connection" : provider.exhausted? ? "Limit reached" : "Enabled"
+        %li.smtpRouting__card.smtpProviders__row
+          .smtpProviders__rank
+            %small Priority
+            %strong= provider.priority
+          %div
+            .smtpProviders__title
+              %h3= provider.name
+              %span{ class: "smtpProviders__badge smtpProviders__badge--#{status.parameterize}" }= status
+            - if server
+              %p= "#{server.hostname} · #{server.port} · #{server.ssl_mode}"
+            - else
+              %p= "Check #{provider.variable}"
+            - if provider.all_domains?
+              %p All selected domains
+            - else
+              %ul.smtpRouting__tags
+                - provider.domains.each do |domain|
+                  %li= domain
+          .smtpProviders__usage
+            %small Today · UTC
+            %strong= "#{number_with_delimiter(provider.used_today)} / #{provider.daily_limit ? number_with_delimiter(provider.daily_limit) : 'Unlimited'}"
+            - if provider.daily_limit
+              %progress{ value: [provider.used_today, provider.daily_limit].min, max: provider.daily_limit, "aria-label" => "Daily usage for #{provider.name}" }
+          = link_to "Edit", edit_smtp_provider_path(provider), class: "u-link", "aria-label" => "Edit #{provider.name}"
+  .smtpRouting__note
+    %strong How limits work
+    %p Each recipient submission counts once, including a failed submission. Connection checks and previews are free. The local counter resets at midnight UTC.
+    %p When no matching provider is available, selected deliveries wait in the queue. They never switch to direct delivery.

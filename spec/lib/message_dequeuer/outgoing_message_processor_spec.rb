@@ -503,6 +503,16 @@ module MessageDequeuer
           expect(logger).to have_logged(/message requeued for trying later/)
         end
 
+        it "does not penalize the recipient when provider capacity is exhausted" do
+          send_result.provider_deferred = true
+          send_result.retry = 900
+          Timecop.freeze do
+            expect { processor.process }.not_to(change { queued_message.reload.attempts })
+            expect(queued_message.reload.retry_after).to eq(15.minutes.from_now.change(usec: 0))
+            expect(queued_message.locked?).to be(false)
+          end
+        end
+
         it "sets the message status to SoftFail" do
           processor.process
           expect(message.reload.status).to eq "SoftFail"

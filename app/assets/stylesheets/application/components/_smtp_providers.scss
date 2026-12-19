@@ -1,0 +1,37 @@
+.smtpProviders {
+  .u-link { color: $blue; font-weight: 600; }
+  .smtpRouting__heading { margin-top: 12px; }
+  .smtpRouting__tags { margin: 10px 0 0; max-height: 92px; }
+  .smtpRouting__confirm { margin-bottom: 0; }
+  .smtpRouting__note { margin-top: 22px; }
+  code { margin-top: 12px; display: block; padding: 10px; background: #edf2f8; border-radius: 4px; font-size: 13px; }
+  aside p { margin-top: 12px; }
+  .button { line-height: 1.4; }
+  .smtpProviders__banner, .smtpProviders__title { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .smtpProviders__banner {
+    padding: 15px 20px; margin-bottom: 18px; border-radius: 8px; background: $lightBlue;
+    .u-link { margin-left: auto; }
+  }
+  .smtpProviders__row {
+    display: grid; align-items: center; grid-template-columns: 74px minmax(0, 1fr) 175px 38px; gap: 24px;
+    margin-top: 12px; padding: 20px;
+    small { color: #53647b; font-size: 13px; display: block; }
+    progress { width: 100%; height: 10px; accent-color: $blue; }
+  }
+  .smtpProviders__rank { text-align: center; border-right: 1px solid #dfe5ec; padding-right: 18px; strong { font-size: 24px; } }
+  .smtpProviders__badge { padding: 2px 9px; font-size: 13px; font-weight: 600; color: #475567; background: #edf1f6; border-radius: 12px; }
+  .smtpProviders__badge--enabled { background: #dcf5ed; color: #075e47; }
+  .smtpProviders__badge--limit-reached, .smtpProviders__badge--missing-connection { background: #fff3dc; color: #82440e; }
+  .smtpProviders__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; label { font-weight: 600; } }
+  .smtpProviders__pair + .smtpProviders__pair, p + .smtpProviders__pair, .smtpProviders__remove { margin-top: 22px; }
+  .smtpProviders__domains { margin-top: 14px; textarea { resize: vertical; font-family: monospace; } }
+  fieldset:has(#smtp_provider_all_domains_true:checked) .smtpProviders__domains { display: none; }
+  .smtpProviders__remove .button { margin-top: 14px; }
+  @media (max-width: 760px) {
+    .smtpProviders__row { grid-template-columns: 62px minmax(0, 1fr); gap: 12px; }
+    .smtpProviders__usage { grid-row: 2; grid-column: 2; }
+    .smtpProviders__pair { grid-template-columns: minmax(0, 1fr); }
+    .smtpProviders__banner .u-link { margin-left: 0; }
+  }
+}
+.smtpRouting__route--provider { background: #dcf5ed; color: #075e47; }

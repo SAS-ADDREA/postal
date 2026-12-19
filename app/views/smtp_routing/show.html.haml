@@ -1,6 +1,6 @@
 - page_title << "SMTP routing"
-- mode_names = { "inherit" => "Server configuration", "selected" => "Selected domains", "direct" => "Direct delivery" }
-- routes = { direct: "Direct MX", relay: "Relay", unavailable: "Unavailable" }
+- mode_names = { "inherit" => "Server configuration", "selected" => "Selected domains", "providers" => "Managed providers", "direct" => "Direct delivery" }
+- routes = { direct: "Direct MX", relay: "Relay", provider: "Provider", unavailable: "Unavailable" }
 - global = @relays.any? && Postal::Config.postal.smtp_relay_domains.empty?
 .pageHeader
   %h1.pageHeader__title SMTP routing
@@ -23,7 +23,10 @@
         - elsif @proposal.mode == "inherit" && global
           %p.smtpRouting__warning Every domain will use the shared relay pool, including domains previously delivered directly.
         - else
-          %p Only these exact recipient domains will use the relay pool. Other domains will use direct delivery.
+          - if @proposal.mode == "providers"
+            %p These domains use eligible providers in priority order. If none are available, delivery waits. Other domains go direct.
+          - else
+            %p Only these exact recipient domains will use the relay pool. Other domains will use direct delivery.
           %ul.smtpRouting__tags
             - @proposal.domains.each do |domain|
               %li= domain
@@ -42,7 +45,7 @@
                   - [@active, @proposal].each do |policy|
                     - route = policy.route_for(domain)
                     %td
-                      %span{ class: "smtpRouting__route smtpRouting__route--#{route}" }= routes.fetch(route)
+                      %span{ class: "smtpRouting__route smtpRouting__route--#{route}" }= route == :provider ? policy.provider_candidates(domain).map(&:name).join(" → ") : routes.fetch(route)
         - if @proposal.valid?
           = form_tag smtp_routing_path, method: :patch do
             = render "proposal"
@@ -61,7 +64,7 @@
           = hidden_field_tag :revision, @active.revision
           %fieldset
             %legend Delivery mode
-            - hints = { "inherit" => "Follow the environment and postal.yml.", "selected" => "Use relays only for the domains you list.", "direct" => "Send directly to all recipient mail servers." }
+            - hints = { "inherit" => "Follow the environment and postal.yml.", "selected" => "Use relays only for the domains you list.", "providers" => "Route the domains below by provider priority and daily limits.", "direct" => "Send directly to all recipient mail servers." }
             - mode_names.each do |key, title|
               %label.smtpRouting__choice
                 = radio_button_tag :mode, key, @proposal.mode == key, required: true
@@ -98,9 +101,13 @@
         - if @active.persisted?
           %p.smtpRouting__stamp= "Last saved #{@active.updated_at.utc.strftime('%d %b %Y, %H:%M UTC')}"
         .smtpRouting__pool
-          %h3 Relay pool
+          %h3 Managed providers
+          %p Manage connections, fallback priorities and daily limits for the managed mode.
+          %p= link_to "Manage providers →", smtp_providers_path, class: "u-link"
+        .smtpRouting__pool
+          %h3 Configuration relay pool
           - if @relays.empty?
-            %p No SMTP relay configured. Set postal.smtp_relays and restart Postal before enabling selective routing.
+            %p No SMTP relay configured. Set postal.smtp_relays and restart Postal to use Selected domains.
           - else
             %ol
               - @relays.each_with_index do |relay, i|

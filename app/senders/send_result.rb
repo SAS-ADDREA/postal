@@ -8,6 +8,7 @@ class SendResult
   attr_accessor :output
   attr_accessor :secure
   attr_accessor :connect_error
+  attr_accessor :provider_deferred
   attr_accessor :log_id
   attr_accessor :time
   attr_accessor :suppress_bounce

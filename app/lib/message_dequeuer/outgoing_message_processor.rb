@@ -177,7 +177,7 @@ module MessageDequeuer
 
     def finish_processing
       if @result.retry
-        queued_message.retry_later(@result.retry.is_a?(Integer) ? @result.retry : nil)
+        requeue_delivery
         log "message requeued for trying later", retry_after: queued_message.retry_after
         stop_processing
       end

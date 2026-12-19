@@ -69,3 +69,28 @@ The page cannot change SMTP credentials, endpoints or TLS settings. Configure th
 The main database stores a single policy with the mode, canonical domains, revision, editor ID and timestamps. Each new SMTP sender reads the policy. Existing sessions finish with their initial decision. Changes through the page require no restart. Switching back to Server configuration discards the saved domain override.
 
 Before downgrading, save a copy of the active selection and restore equivalent file or environment settings on every process. In particular, remove the relay pool if rolling back a direct-only policy. Rolling back the migration removes the saved override.
+
+## Managed providers
+
+Apply migration `20261219233000` after the routing policy migration. Upgrade every web and worker process before selecting the new mode. Existing modes keep using their previous configuration.
+
+1. Open **SMTP routing → Manage providers** as an instance administrator. Create a paused provider using a permanent alias such as `PRIMARY`. Names and aliases are public to administrators. Never paste an SMTP URL, password or token into the form.
+2. On the web service and every delivery worker, provision `POSTAL_SMTP_PROVIDER_PRIMARY` through your private environment or secret manager. Its value is one complete authenticated relay URL. Keep the host, TLS mode and credentials together. Restart those processes after adding or rotating the connection. For example, these values use fictional credentials.
+
+   ```text
+   POSTAL_SMTP_PROVIDER_PRIMARY=smtp://demo:example@relay.example.org:587?ssl_mode=STARTTLS
+   POSTAL_SMTP_PROVIDER_BACKUP=smtp://demo:example@backup.example.org:465?ssl_mode=TLS
+   ```
+
+3. Enable the provider. Choose **All selected domains** or restrict eligibility to a subset. For fallback, enable another provider covering the same domains. Lower priority numbers go first, then older IDs. The page checks local configuration, not remote reachability or account authorization.
+4. In **SMTP routing**, select **Managed providers** and list the exact recipient domains to protect. Preview the ordered candidates and confirm. This mode is independent of `postal.smtp_relays`. Unlisted domains go direct. Explicit SMTP endpoints always have priority.
+
+Each selected domain must have a configured, enabled provider at activation. Updates on the provider page affect all organizations using this mode. Provider eligibility is read for each new SMTP session. An existing session must recheck the provider revision before each reservation. A submission already authorized can finish. Pausing all providers leaves the protected domains queued without global or direct fallback.
+
+### Limits and delivery semantics
+
+- A blank daily limit is unlimited. Set a positive limit per provider entry. Use only one alias per external account. Different aliases have separate counters even if a vendor bills them together. This counter measures local attempts, not the vendor's accepted volume.
+- Each envelope submission reserves one slot in the main database before sending, under a transactional row lock. All organizations and workers share the counter. Connection failures and previews use no slots. Failed or ambiguous submissions and crashes after reservation keep the slot. The next queued submission uses another slot.
+- Usage rolls over at midnight UTC. Keep worker clocks synchronized. Pausing or editing does not reset usage. Remove only paused entries with zero usage that day.
+- Pre-submission connection problems or exhausted capacity allow the next eligible provider. With none available, Postal checks again in 15 minutes without increasing the recipient retry count. Monitor the queue if this persists. An ambiguous send is never immediately replayed on another provider. Normal queued retries can still cause duplicates when a remote acknowledgement is lost.
+- To roll back, first choose a supported routing mode and verify its destinations before reverting workers. Removing the provider table discards provider settings and local counters. Retain private connection values separately.

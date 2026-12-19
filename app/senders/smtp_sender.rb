@@ -26,21 +26,25 @@ class SMTPSender < BaseSender
 
   def start
     servers = @servers || delivery_servers
+    return connect_next_provider if @provider_queue
 
-    servers.each do |server|
-      server.endpoints.each do |endpoint|
-        result = connect_to_endpoint(endpoint)
-        return endpoint if result
-      end
-    end
-
-    false
+    connect_servers(servers)
   end
 
   def send_message(message)
+    reserve_provider if @provider_queue && @current_endpoint
+
     # If we don't have a current endpoint than we should raise an error.
     if @current_endpoint.nil?
       return create_result("SoftFail") do |r|
+        if @provider_queue
+          r.retry = 15.minutes.to_i
+          r.provider_deferred = true
+          r.details = "No provider could submit this message. Check provider status, connections and daily limits."
+          r.output = @connection_errors.join(", ")
+          next
+        end
+
         r.retry = true
         r.details = "No SMTP servers were available for #{@domain}."
         if @endpoints.empty?
@@ -86,7 +90,9 @@ class SMTPSender < BaseSender
   # @return [SendResult]
   def send_message_to_smtp_client(raw_message, mail_from, rcpt_to, retry_on_connection_error: true)
     start_time = Time.now
-    smtp_result = @current_endpoint.send_message(raw_message, mail_from, [rcpt_to])
+    # Never replay an ambiguous submission against a second provider.
+    options = @provider_queue ? { retry_on_connection_error: false } : {}
+    smtp_result = @current_endpoint.send_message(raw_message, mail_from, [rcpt_to], **options)
     logger.info "Accepted by #{@current_endpoint} for #{rcpt_to}"
     create_result("Sent", start_time) do |r|
       r.details = "Message for #{rcpt_to} accepted by #{@current_endpoint}"
@@ -160,14 +166,54 @@ class SMTPSender < BaseSender
 
   def delivery_servers
     relays = self.class.smtp_relays
-    case SMTPRoutingPolicy.current.route_for(@domain, relays: relays)
+    policy = SMTPRoutingPolicy.current
+    case policy.route_for(@domain, relays: relays)
+    when :provider
+      @provider_queue = policy.provider_candidates(@domain)
+      []
     when :relay
       relays
     when :direct
       resolve_mx_records_for_domain
     else
+      @provider_queue = [] if policy.mode == "providers"
       @connection_errors << "No valid SMTP route available"
       []
+    end
+  end
+
+  def connect_servers(servers)
+    servers.each do |server|
+      server.endpoints.each do |endpoint|
+        result = connect_to_endpoint(endpoint)
+        return endpoint if result
+      end
+    end
+
+    false
+  end
+
+  def connect_next_provider
+    while (@provider = @provider_queue.shift)
+      server = @provider.server
+      next unless server
+
+      begin
+        endpoint = connect_servers([server])
+        return endpoint if endpoint
+      rescue Resolv::ResolvError, SocketError, Timeout::Error
+        @connection_errors << "Provider DNS lookup failed"
+      end
+    end
+    @connection_errors << "No SMTP provider available"
+    false
+  end
+
+  def reserve_provider
+    until @provider.reserve_attempt!
+      @current_endpoint.finish_smtp_session
+      @current_endpoint = nil
+      break unless connect_next_provider
     end
   end
 

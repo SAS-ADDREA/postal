@@ -311,6 +311,98 @@ RSpec.describe SMTPSender do
     end
   end
 
+  context "with managed providers" do
+    let(:server) { create(:server) }
+    let(:domain) { create(:domain, server: server) }
+    let(:message) { MessageFactory.outgoing(server, domain: domain) }
+    let(:attributes) { { updated_by_id: 1, enabled: true, daily_limit: 1, all_domains: true } }
+    let!(:primary) { SMTPProvider.create!(**attributes, name: "Primary", connection_key: "ONE", priority: 10) }
+    let!(:backup) { SMTPProvider.create!(**attributes, name: "Backup", connection_key: "TWO", priority: 20) }
+
+    prepend_before do
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with("POSTAL_SMTP_PROVIDER_ONE", nil).and_return("smtp://a:b@primary.test:587")
+      allow(ENV).to receive(:fetch).with("POSTAL_SMTP_PROVIDER_TWO", nil).and_return("smtp://x:y@backup.test:465?ssl_mode=TLS")
+    end
+
+    before do
+      SMTPRoutingPolicy.create!(id: 1, mode: "providers", updated_by_id: 1, domain_list: "example.com")
+      allow(DNSResolver.local).to receive(:a).with("primary.test").and_return(["192.0.2.1"])
+      allow(DNSResolver.local).to receive(:a).with("backup.test").and_return(["192.0.2.2"])
+      expect(DNSResolver.local).not_to receive(:mx)
+    end
+
+    it "reserves per submission, switching providers mid-session and deferring when full" do
+      expect(sender.start.server.hostname).to eq("primary.test")
+      expect(primary.reload.used_today).to eq(0)
+      expect(sender.send_message(message).type).to eq("Sent")
+      expect(sender.send_message(message).type).to eq("Sent")
+      expect(sender.endpoints.last.server.ssl_mode).to eq("TLS")
+      expect(sender.send_message(message)).to have_attributes(type: "SoftFail", retry: 900, provider_deferred: true)
+      expect([primary.reload.used_today, backup.reload.used_today]).to eq([1, 1])
+    end
+
+    it "checks paused providers before each submission and respects restricted backup coverage" do
+      backup.update!(all_domains: false, domain_list: "other.example")
+      expect(sender.start.server.hostname).to eq("primary.test")
+      primary.update!(enabled: false)
+      expect(sender.send_message(message).provider_deferred).to be(true)
+      expect(primary.reload.used_today).to eq(0)
+      expect(sender.endpoints.size).to eq(1)
+    end
+
+    it "never silently falls back to global relays or direct delivery after credential loss" do
+      allow(ENV).to receive(:fetch).with("POSTAL_SMTP_PROVIDER_ONE", nil).and_return(nil)
+      allow(ENV).to receive(:fetch).with("POSTAL_SMTP_PROVIDER_TWO", nil).and_return("smtp://a:b@test.invalid?ssl_mode=None")
+      allow(described_class).to receive(:smtp_relays).and_return([SMTPClient::Server.new("primary.test")])
+      expect(sender.start).to be(false)
+      expect(sender.send_message(nil).provider_deferred).to be(true)
+    end
+
+    it "uses priority and exact domains without charging previews" do
+      backup.update!(priority: 1, all_domains: false, domain_list: "EXAMPLE.com.")
+      policy = SMTPRoutingPolicy.current
+      expect(policy.provider_candidates("example.com").map(&:id)).to eq([backup.id, primary.id])
+      expect(policy.route_for("sub.example.com")).to eq(:direct)
+      expect(sender.start.server.hostname).to eq("backup.test")
+      expect(backup.reload.used_today).to eq(0)
+    end
+
+    it "uses a distinct UTC day and leaves the settings revision unchanged" do
+      Timecop.freeze(Time.utc(2026, 12, 19, 23, 59, 59)) do
+        expect(primary.reserve_attempt!).to be(true)
+        expect(primary.reserve_attempt!).to be(false)
+      end
+      Timecop.freeze(Time.utc(2026, 12, 20, 0, 0, 0)) do
+        expect(primary.reserve_attempt!).to be(true)
+        expect(primary.reload.used_today).to eq(1)
+        expect(primary.lock_version).to eq(0)
+      end
+    end
+
+    context "with a connection failure" do
+      let(:smtp_start_error) { proc { |ep, _ssl| Errno::ECONNREFUSED.new if ep.server.hostname == "primary.test" } }
+
+      it "selects the backup without charging the failed login" do
+        expect(sender.start.server.hostname).to eq("backup.test")
+        expect(sender.send_message(message).type).to eq("Sent")
+        expect([primary.reload.used_today, backup.reload.used_today]).to eq([0, 1])
+      end
+    end
+
+    context "when submission may have reached the first provider" do
+      let(:smtp_send_message_error) { proc { Errno::EPIPE.new } }
+
+      it "keeps the reservation and does not replay via a backup" do
+        endpoint = sender.start
+        expect(endpoint).to receive(:send_message).with(anything, anything, anything, retry_on_connection_error: false).once.and_raise(Errno::EPIPE)
+        expect(sender.send_message(message).type).to eq("SoftFail")
+        expect([primary.reload.used_today, backup.reload.used_today]).to eq([1, 0])
+        expect(sender.endpoints.size).to eq(1)
+      end
+    end
+  end
+
   describe "#send_message" do
     let(:server) { create(:server) }
     let(:domain) { create(:domain, server: server) }

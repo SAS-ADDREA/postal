@@ -119,6 +119,27 @@ RSpec.describe "Authenticated SMTP relays" do
     peer&.join
   end
 
+  it "submits a managed message with the private connection and charges one recipient" do
+    url = "smtp://test+user:test+pass@relay.example.test:#{listener.addr[1]}?ssl_mode=STARTTLS"
+    allow(ENV).to receive(:fetch).and_call_original
+    allow(ENV).to receive(:fetch).with("POSTAL_SMTP_PROVIDER_LOCAL", nil).and_return(url)
+    allow(DNSResolver.local).to receive(:a).with(hostname).and_return(["127.0.0.1"])
+    allow(DNSResolver.local).to receive(:aaaa).with(hostname).and_return([])
+    allow(SMTPClient::Endpoint).to receive(:ssl_context_with_verify).and_return(endpoint.class.ssl_context_with_verify)
+    allow(SMTPSender).to receive(:smtp_relays).and_return(nil)
+    provider = SMTPProvider.create!(name: "Test", connection_key: "LOCAL", updated_by_id: 1, all_domains: true, enabled: true)
+    SMTPRoutingPolicy.create!(id: 1, updated_by_id: 1, mode: "providers", domain_list: "example.test")
+    message = double("Message", id: 2, bounce: false, raw_message: "Subject: relay test\r\n\r\nTest",
+                                rcpt_to: "recipient@example.test", server: double("Server", token: "sender", id: 1),
+                                domain: double("Domain", return_path_status: "OK", return_path_domain: "example.test"))
+    exercise_relay do |session|
+      expect(session.server.port).to eq(listener.addr[1])
+      expect(sender.send_message(message).type).to eq("Sent")
+    end
+    expect(events).to eq [:starttls, :tls, :login, :data]
+    expect(provider.reload.used_today).to eq(1)
+  end
+
   it "delivers a synthetic message to the local relay after authentication" do
     exercise_relay do |session|
       receipt = session.send_message("Subject: relay test\r\n\r\nTest", "sender@example.test", "recipient@example.test")

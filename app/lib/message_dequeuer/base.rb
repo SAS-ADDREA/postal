@@ -67,6 +67,15 @@ module MessageDequeuer
       stop_processing
     end
 
+    def requeue_delivery
+      if @result.provider_deferred
+        # Provider capacity is independent of the recipient's delivery attempts.
+        queued_message.update_columns(locked_by: nil, locked_at: nil, retry_after: Time.now + @result.retry)
+      else
+        queued_message.retry_later(@result.retry.is_a?(Integer) ? @result.retry : nil)
+      end
+    end
+
     def log_sender_result
       log_details = @result.details
 

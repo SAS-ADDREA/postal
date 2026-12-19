@@ -40,7 +40,7 @@ You can also set `POSTAL_SMTP_RELAY_DOMAINS=outlook.com,hotmail.com`. This repla
 3. Listed domains use the relay pool. If none can connect, delivery is deferred without trying the recipient's MX. SMTP rejection handling after connection is unchanged.
 4. Other domains use normal direct delivery. This includes subdomains and businesses using Microsoft 365 unless explicitly listed. A direct failure never triggers a relay attempt.
 
-Preview the loaded policy from the application directory before restarting workers. This command makes no DNS or SMTP requests and prints no relay URLs.
+Preview the effective policy from the application directory. The default command reads the main database. Use `--config-only` to check just the environment and YAML settings offline. Neither command resolves recipient MX records or opens SMTP sessions.
 
 ```sh
 bundle exec ruby script/smtp_route.rb outlook.com hotmail.com business.example gmail.com
@@ -48,4 +48,24 @@ bundle exec ruby script/smtp_route.rb outlook.com hotmail.com business.example g
 
 The example selects `relay` for the first two domains and `direct` for the others. A nonempty domain list requires at least one configured relay. Unset the environment variable instead of setting it to a blank string.
 
-**An omitted or empty YAML list restores global relaying if relays remain configured.** To restore direct delivery everywhere, remove both settings and both environment overrides. Restart all delivery workers after changing the policy. Before rolling back to a version without domain filtering, restore the previous relay configuration too.
+**An omitted or empty YAML list restores global relaying if relays remain configured.** To restore direct delivery through configuration, select Server configuration in the admin interface and remove both settings and both environment overrides. Restart all delivery workers after changing the policy. Before rolling back to a version without domain filtering, restore the previous relay configuration too.
+
+## Manage routing in Postal
+
+Run the main database migration `20261219220000` before starting the updated web and delivery processes. Build the web assets with the application image. Upgrade every worker before changing rules. Older workers ignore the admin policy and may use a global relay.
+
+Sign in as a Postal administrator and open **SMTP routing** at `/smtp-routing`. The selection applies to every organization. Explicit SMTP endpoints always have priority.
+
+| Mode | Ordinary delivery |
+| --- | --- |
+| Server configuration | Respect the existing environment and YAML rules. This is the initial mode and may relay all mail. |
+| Selected domains | Replace the configured domain filter with 1 to 200 exact domains. Use the existing relay pool for those domains and direct delivery for others. |
+| Direct delivery | Use direct delivery for every domain, even if a relay pool is configured. |
+
+Enter up to ten sample domains to compare current and proposed routes. Preview is read-only and sends no mail. The confirmation page requires explicit approval before applying a change. Concurrent edits are rejected. Reload to review the latest saved policy.
+
+The page cannot change SMTP credentials, endpoints or TLS settings. Configure the same relay pool and environment on every process. A missing pool prevents enabling selected domains. If a worker later has no usable relay, selected deliveries are deferred. A failed database lookup aborts the routing decision.
+
+The main database stores a single policy with the mode, canonical domains, revision, editor ID and timestamps. Each new SMTP sender reads the policy. Existing sessions finish with their initial decision. Changes through the page require no restart. Switching back to Server configuration discards the saved domain override.
+
+Before downgrading, save a copy of the active selection and restore equivalent file or environment settings on every process. In particular, remove the relay pool if rolling back a direct-only policy. Rolling back the migration removes the saved override.

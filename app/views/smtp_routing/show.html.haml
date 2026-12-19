@@ -1,0 +1,113 @@
+- page_title << "SMTP routing"
+- mode_names = { "inherit" => "Server configuration", "selected" => "Selected domains", "direct" => "Direct delivery" }
+- routes = { direct: "Direct MX", relay: "Relay", unavailable: "Unavailable" }
+- global = @relays.any? && Postal::Config.postal.smtp_relay_domains.empty?
+.pageHeader
+  %h1.pageHeader__title SMTP routing
+
+.smtpRouting
+  .smtpRouting__heading
+    %div
+      %h2= @review ? "Review delivery changes" : "Choose how mail leaves Postal"
+      %p Applies to every organization. Explicit SMTP endpoints always take priority.
+    %span.smtpRouting__step= @review ? "2 / 2   Review" : "1 / 2   Configure"
+
+  - if @error
+    %p.smtpRouting__warning{ role: "alert" }= @error
+  .smtpRouting__grid
+    %section.smtpRouting__card
+      - if @review
+        %h3= mode_names.fetch(@proposal.mode)
+        - if @proposal.mode == "direct" || (@proposal.mode == "inherit" && @relays.empty?)
+          %p All ordinary deliveries will go directly to recipient mail servers.
+        - elsif @proposal.mode == "inherit" && global
+          %p.smtpRouting__warning Every domain will use the shared relay pool, including domains previously delivered directly.
+        - else
+          %p Only these exact recipient domains will use the relay pool. Other domains will use direct delivery.
+          %ul.smtpRouting__tags
+            - @proposal.domains.each do |domain|
+              %li= domain
+        - if @samples.any?
+          %table.smtpRouting__comparison
+            %caption Delivery preview
+            %thead
+              %tr
+                %th{ scope: "col" } Recipient domain
+                %th{ scope: "col" } Current
+                %th{ scope: "col" } Proposed
+            %tbody
+              - @samples.each do |domain|
+                %tr
+                  %td= domain
+                  - [@active, @proposal].each do |policy|
+                    - route = policy.route_for(domain)
+                    %td
+                      %span{ class: "smtpRouting__route smtpRouting__route--#{route}" }= routes.fetch(route)
+        - if @proposal.valid?
+          = form_tag smtp_routing_path, method: :patch do
+            = render "proposal"
+            %label.smtpRouting__confirm
+              = check_box_tag :confirm, "1", false, required: true
+              Apply these settings across all organizations for new delivery sessions.
+            = submit_tag "Apply routing", class: "button", data: { disable_with: "Applying…" }
+        - else
+          %p.smtpRouting__warning= @proposal.errors.full_messages.first
+        = form_tag preview_smtp_routing_path, class: "smtpRouting__back" do
+          = render "proposal"
+          = hidden_field_tag :edit, "1"
+          = submit_tag "Edit settings", class: "u-link"
+      - else
+        = form_tag preview_smtp_routing_path do
+          = hidden_field_tag :revision, @active.revision
+          %fieldset
+            %legend Delivery mode
+            - hints = { "inherit" => "Follow the environment and postal.yml.", "selected" => "Use relays only for the domains you list.", "direct" => "Send directly to all recipient mail servers." }
+            - mode_names.each do |key, title|
+              %label.smtpRouting__choice
+                = radio_button_tag :mode, key, @proposal.mode == key, required: true
+                %span
+                  %strong= title
+                  %small= hints.fetch(key)
+            - if global
+              %p.smtpRouting__warning Choosing Server configuration will send every domain through relays.
+            .smtpRouting__editor
+              = label_tag :routing_domains, "Relay domains"
+              %p#domainsHelp One exact domain per line, up to 200. List subdomains separately.
+              = text_area_tag :routing_domains, @proposal.domains.join("\n"), rows: 5, placeholder: "hotmail.fr\noutlook.com", class: "input", spellcheck: false, "aria-describedby" => "domainsHelp"
+          .smtpRouting__samples
+            = label_tag :sample_domains, "Preview delivery"
+            %p#sampleHelp Enter up to 10 domains separated by commas. No DNS lookups or emails will be sent.
+            = text_field_tag :sample_domains, @samples.join(", "), class: "input", placeholder: "hotmail.fr, gmail.com, company.example", spellcheck: false, "aria-describedby" => "sampleHelp"
+          .smtpRouting__actions
+            = submit_tag "Preview and review", class: "button"
+            %span Nothing changes until you confirm.
+
+    %aside.smtpRouting__side
+      .smtpRouting__card
+        %h3 Current routing
+        %p.smtpRouting__source= mode_names.fetch(@active.mode, "Unavailable")
+        - if @active.mode == "direct" || (@active.mode == "inherit" && @relays.empty?)
+          %p Direct delivery for all domains.
+        - elsif @active.mode == "inherit" && global
+          %p All domains use relays.
+        - else
+          %p= "#{pluralize(@active.domains.size, 'relay domain')} · Direct elsewhere"
+          %ul.smtpRouting__tags
+            - @active.domains.each do |domain|
+              %li= domain
+        - if @active.persisted?
+          %p.smtpRouting__stamp= "Last saved #{@active.updated_at.utc.strftime('%d %b %Y, %H:%M UTC')}"
+        .smtpRouting__pool
+          %h3 Relay pool
+          - if @relays.empty?
+            %p No SMTP relay configured. Set postal.smtp_relays and restart Postal before enabling selective routing.
+          - else
+            %ol
+              - @relays.each_with_index do |relay, i|
+                %li
+                  %strong= "Relay #{i + 1}"
+                  %span= "Port #{relay.port} · #{relay.ssl_mode}"
+            %p Postal tries relays in order. If none connect, delivery waits for a retry.
+      .smtpRouting__note
+        %strong Matching rules
+        %p Postal matches the envelope recipient or forwarding address. Companies using Microsoft 365 stay direct unless you list their domain in selected mode.

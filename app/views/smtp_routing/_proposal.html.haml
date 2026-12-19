@@ -1,0 +1,4 @@
+= hidden_field_tag :revision, @active.revision, id: nil
+= hidden_field_tag :mode, @proposal.mode, id: nil
+= hidden_field_tag :routing_domains, @proposal.domain_list, id: nil
+= hidden_field_tag :sample_domains, @samples.join(", "), id: nil

@@ -6,5 +6,6 @@
 # sensitive information. See the ActiveSupport::ParameterFilter documentation for supported
 # notations and behaviors.
 Rails.application.config.filter_parameters += [
+  :routing_domains, :sample_domains,
   :passw, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn,
 ]

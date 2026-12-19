@@ -80,6 +80,10 @@ Rails.application.routes.draw do
   end
 
   resources :organizations, except: [:index]
+  get "smtp-routing" => "smtp_routing#show", as: :smtp_routing
+  post "smtp-routing/preview" => "smtp_routing#preview", as: :preview_smtp_routing
+  patch "smtp-routing" => "smtp_routing#update"
+
   resources :users
   resources :ip_pools do
     resources :ip_addresses

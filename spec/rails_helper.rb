@@ -5,6 +5,8 @@ ENV["POSTAL_CONFIG_FILE_PATH"] ||= "config/postal/postal.test.yml"
 require "dotenv"
 Dotenv.load(".env.test")
 
+# Render the real layout in request specs, including the SCSS and CoffeeScript processors.
+ENV["RAILS_GROUPS"] = (ENV["RAILS_GROUPS"].to_s.split(",") | ["assets"]).join(",")
 require File.expand_path("../config/environment", __dir__)
 require "rspec/rails"
 require "spec_helper"

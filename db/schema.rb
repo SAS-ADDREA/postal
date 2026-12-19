@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_18_152111) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_220000) do
   create_table "additional_route_endpoints", id: :integer, charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.integer "route_id"
     t.string "endpoint_type"
@@ -274,6 +274,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_18_152111) do
     t.datetime "last_used_at"
     t.datetime "created_at"
     t.datetime "updated_at"
+  end
+
+  create_table "smtp_routing_policies", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.string "mode", default: "inherit", null: false
+    t.text "domain_list"
+    t.integer "lock_version", default: 0, null: false
+    t.integer "updated_by_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
   end
 
   create_table "statistics", id: :integer, charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|

@@ -160,7 +160,7 @@ class SMTPSender < BaseSender
 
   def delivery_servers
     relays = self.class.smtp_relays
-    case Postal::SMTPRouting.route_for(@domain, relays: relays)
+    case SMTPRoutingPolicy.current.route_for(@domain, relays: relays)
     when :relay
       relays
     when :direct

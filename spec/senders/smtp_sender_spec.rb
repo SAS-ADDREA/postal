@@ -56,6 +56,24 @@ RSpec.describe SMTPSender do
         allow(DNSResolver.local).to receive(:a).with(mx).and_return(["192.0.2.2"])
       end
 
+      it "loads an admin override for each new session and leaves the current session alone" do
+        policy = SMTPRoutingPolicy.create!(id: 1, mode: "direct", updated_by_id: 1)
+        expect(DNSResolver.local).to receive(:mx).once.with("hotmail.com", raise_timeout_errors: true).and_return([[5, mx]])
+        first = described_class.new("hotmail.com")
+        expect(first.start.server.hostname).to eq(mx)
+        allow(Postal::Config.postal).to receive(:smtp_relays).and_return([relay])
+        policy.update!(mode: "selected", domain_list: "hotmail.com")
+        expect(described_class.new("hotmail.com").start.server).to be(relay)
+        expect(first.endpoints.first.server.hostname).to eq(mx)
+      end
+
+      it "never treats a failed policy lookup as permission to use a default route" do
+        allow(SMTPRoutingPolicy).to receive(:find_by).and_raise(ActiveRecord::ConnectionNotEstablished)
+        expect(DNSResolver.local).not_to receive(:mx)
+        expect(relay).not_to receive(:endpoints)
+        expect { sender.start }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+      end
+
       it "selects exact envelope domains without resolving their MX records" do
         expect(DNSResolver.local).not_to receive(:mx)
         %w[OUTLOOK.com. hotmail.com].each do |domain|

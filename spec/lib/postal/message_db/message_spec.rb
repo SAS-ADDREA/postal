@@ -7,6 +7,12 @@ describe Postal::MessageDB::Message do
 
   describe "#batch_key" do
     context "for an outgoing message" do
+      it "separates envelopes with different routes even when the To headers are identical" do
+        direct = MessageFactory.outgoing(server)
+        relayed = MessageFactory.outgoing(server) { |message| message.rcpt_to = "john@outlook.com" }
+        expect(direct.batch_key).not_to eq(relayed.batch_key)
+      end
+
       it "includes the recipient domain and the server's priority" do
         message = MessageFactory.outgoing(server)
         expect(message.batch_key).to eq "outgoing-example.com-p:25"

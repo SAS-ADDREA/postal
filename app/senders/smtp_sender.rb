@@ -25,7 +25,7 @@ class SMTPSender < BaseSender
   end
 
   def start
-    servers = @servers || self.class.smtp_relays || resolve_mx_records_for_domain || []
+    servers = @servers || delivery_servers
 
     servers.each do |server|
       server.endpoints.each do |endpoint|
@@ -156,6 +156,19 @@ class SMTPSender < BaseSender
     return @rcpt_to if @rcpt_to
 
     message.rcpt_to
+  end
+
+  def delivery_servers
+    relays = self.class.smtp_relays
+    case Postal::SMTPRouting.route_for(@domain, relays: relays)
+    when :relay
+      relays
+    when :direct
+      resolve_mx_records_for_domain
+    else
+      @connection_errors << "No valid SMTP route available"
+      []
+    end
   end
 
   # Return an array of server hostnames which should receive this message

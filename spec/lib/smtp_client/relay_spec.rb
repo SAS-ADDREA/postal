@@ -23,7 +23,7 @@ RSpec.describe "Authenticated SMTP relays" do
     client.ssl_context_with_verify.cert_store.add_cert(certificate) if trusted
     client.new(relay, "127.0.0.1")
   end
-  let(:sender) { SMTPSender.new("recipient.example.test") }
+  let(:sender) { SMTPSender.new("example.test") }
 
   before(:all) do
     @key = OpenSSL::PKey::RSA.new(2048)
@@ -41,6 +41,8 @@ RSpec.describe "Authenticated SMTP relays" do
   attr_reader :certificate
 
   before do
+    allow(Postal::Config.postal).to receive(:smtp_relay_domains).and_return(["example.test"])
+    expect(DNSResolver.local).not_to receive(:mx)
     allow(SMTPSender).to receive(:smtp_relays).and_return([relay])
     allow(relay).to receive(:endpoints).and_return([endpoint])
     allow(Postal::Config.smtp_client).to receive(:read_timeout).and_return(3)

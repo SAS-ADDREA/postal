@@ -27,6 +27,8 @@ postal:
   signing_key_path: $config-file-root/signing.key
   # SMTP relay URLs (smtp://host:port or smtp://user:password@host:port). LOGIN requires verified STARTTLS by default or implicit TLS with ?ssl_mode=TLS.
   smtp_relays: []
+  # Exact recipient domains to send via smtp_relays. An empty list applies configured relays to all domains.
+  smtp_relay_domains: []
   # An array of IP addresses to trust for proxying requests to Postal (in addition to localhost addresses)
   trusted_proxies: []
   # Hostnames or IP/CIDR ranges that outbound webhook and HTTP endpoint requests are permitted to reach even when they resolve to a private, loopback, link-local or otherwise reserved address. All other such destinations are blocked to prevent SSRF.

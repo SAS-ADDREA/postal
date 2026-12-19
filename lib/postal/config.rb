@@ -73,7 +73,16 @@ module Postal
       end
 
       # Build configuration with the provided sources.
-      Konfig::Config.build(ConfigSchema, sources: sources)
+      config = Konfig::Config.build(ConfigSchema, sources: sources)
+      # An empty environment override must not silently enable global relaying.
+      if ENV.key?("POSTAL_SMTP_RELAY_DOMAINS") && config.postal.smtp_relay_domains.empty?
+        raise ArgumentError, "Unset POSTAL_SMTP_RELAY_DOMAINS or specify exact recipient domains"
+      end
+      if !config.postal.smtp_relay_domains.empty? && config.postal.smtp_relays.empty?
+        raise ArgumentError, "SMTP relay domains require at least one SMTP relay"
+      end
+
+      config
     end
 
     def host_with_protocol

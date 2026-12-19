@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "uri"
+require_relative "smtp_routing"
 
 module Postal
 
@@ -110,6 +111,12 @@ module Postal
         array
         description "SMTP relay URLs (smtp://host:port or smtp://user:password@host:port). LOGIN requires verified STARTTLS by default or implicit TLS with ?ssl_mode=TLS."
         transform { |value| Postal.parse_smtp_relay(value) }
+      end
+
+      string :smtp_relay_domains do
+        array
+        description "Exact recipient domains to send via smtp_relays. An empty list applies configured relays to all domains."
+        transform { |value| SMTPRouting.parse_domain(value) }
       end
 
       string :trusted_proxies do

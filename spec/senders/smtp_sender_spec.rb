@@ -45,6 +45,88 @@ RSpec.describe SMTPSender do
   end
 
   describe "#start" do
+    context "with a recipient domain filter" do
+      let(:relay) { SMTPClient::Server.new("relay.example.org", port: 587, username: "test", password: "example") }
+      let(:mx) { "business.mail.protection.outlook.com" }
+
+      before do
+        allow(Postal::Config.postal).to receive(:smtp_relay_domains).and_return(%w[outlook.com hotmail.com])
+        allow(described_class).to receive(:smtp_relays).and_return([relay])
+        allow(DNSResolver.local).to receive(:a).with(relay.hostname).and_return(["192.0.2.1"])
+        allow(DNSResolver.local).to receive(:a).with(mx).and_return(["192.0.2.2"])
+      end
+
+      it "selects exact envelope domains without resolving their MX records" do
+        expect(DNSResolver.local).not_to receive(:mx)
+        %w[OUTLOOK.com. hotmail.com].each do |domain|
+          expect(described_class.new(domain).start.server).to be(relay)
+        end
+      end
+
+      it "keeps unrelated domains direct even with a Microsoft-hosted MX" do
+        %w[business.test gmail.com sub.outlook.com notoutlook.com outlook.com.example.org].each do |domain|
+          expect(DNSResolver.local).to receive(:mx).with(domain, raise_timeout_errors: true).and_return([[5, mx]])
+          server = described_class.new(domain).start.server
+          expect(server.hostname).to eq(mx)
+          expect(server.authentication?).to be(false)
+        end
+      end
+
+      it "respects forced servers including an empty server list" do
+        expect(DNSResolver.local).not_to receive(:mx)
+        server = SMTPClient::Server.new(mx)
+        expect(described_class.new("outlook.com", servers: [server]).start.server).to be(server)
+        expect(described_class.new("outlook.com", servers: []).start).to be(false)
+      end
+
+      it "keeps cached sessions separate by recipient domain" do
+        state = MessageDequeuer::State.new
+        expect(DNSResolver.local).to receive(:mx).once.with("business.test", raise_timeout_errors: true).and_return([[5, mx]])
+        first = state.sender_for(described_class, "hotmail.com")
+        second = state.sender_for(described_class, "business.test")
+        expect(first.endpoints.first.server).to be(relay)
+        expect(second.endpoints.first.server.hostname).to eq(mx)
+        expect(state.sender_for(described_class, "hotmail.com")).to be(first)
+        state.finished
+      end
+
+      it "does not route malformed domains or missing relay pools directly" do
+        expect(DNSResolver.local).not_to receive(:mx)
+        expect(described_class.new("outlook.com..").start).to be(false)
+        allow(described_class).to receive(:smtp_relays).and_return(nil)
+        expect(described_class.new("hotmail.com").start).to be(false)
+      end
+
+      it "defers delivery when the selected relay has no addresses" do
+        allow(relay).to receive(:endpoints).and_return([])
+        expect(DNSResolver.local).not_to receive(:mx)
+        routed = described_class.new("outlook.com")
+        expect(routed.start).to be(false)
+        expect(routed.send_message(nil)).to have_attributes(type: "SoftFail", retry: true, connect_error: true)
+      end
+
+      context "when the first relay refuses the connection" do
+        let(:smtp_start_error) { proc { |ep, _ssl| Errno::ECONNREFUSED.new if ep.server == relay } }
+
+        it "uses the next configured relay without trying direct delivery" do
+          backup = SMTPClient::Server.new("backup.example.org")
+          allow(described_class).to receive(:smtp_relays).and_return([relay, backup])
+          allow(DNSResolver.local).to receive(:a).with(backup.hostname).and_return(["192.0.2.3"])
+          expect(DNSResolver.local).not_to receive(:mx)
+          routed = described_class.new("outlook.com")
+          expect(routed.start.server).to be(backup)
+          expect(routed.endpoints.map(&:server)).to eq([relay, backup])
+        end
+
+        it "defers instead of falling back to direct delivery" do
+          expect(DNSResolver.local).not_to receive(:mx)
+          routed = described_class.new("outlook.com")
+          expect(routed.start).to be(false)
+          expect(routed.send_message(nil)).to have_attributes(type: "SoftFail", retry: true)
+        end
+      end
+    end
+
     context "when no servers are provided to the class and there are no SMTP relays" do
       context "when there are MX records" do
         before do

@@ -27,6 +27,7 @@ module Postal
       # SMTP relays must be converted to the new URI style format and they'll
       # then be transformed back to a hash by the schema transform.
       "postal.smtp_relays" => -> (c) { c["smtp_relays"]&.map { |r| "smtp://#{r['hostname']}:#{r['port']}?ssl_mode=#{r['ssl_mode']}" } },
+      "postal.smtp_relay_domains" => -> (c) { c["smtp_relay_domains"] },
 
       "web_server.default_bind_address" => -> (c) { c.dig("web_server", "bind_address") },
       "web_server.default_port" => -> (c) { c.dig("web_server", "port") },

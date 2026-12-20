@@ -1,0 +1,46 @@
+= form_tag "#{@path}/preview" do
+  = hidden_field_tag :revision, @scope.revision
+  %fieldset
+    %legend Managed providers
+    %label.smtpRouting__choice
+      = radio_button_tag :access, "inherit", @proposal.allowed_provider_ids.nil?
+      %strong Inherit access
+    %label.smtpRouting__choice
+      = radio_button_tag :access, "restrict", !@proposal.allowed_provider_ids.nil?
+      %span
+        %strong Only allow checked providers
+        %small Selecting none blocks all managed providers at this level.
+    - @providers.each do |provider|
+      %label.smtpRouting__confirm
+        = check_box_tag "allowed[]", provider.id, @proposal.allowed_provider_ids&.include?(provider.id), id: "allow_#{provider.id}"
+        %span= provider.name
+    - if @providers.empty?
+      %p No providers are available from the parent settings.
+  .smtpRouting__editor
+    = label_tag :daily_limit, "Daily limit across managed providers"
+    = number_field_tag :daily_limit, @proposal.daily_limit, min: 1, max: 1_000_000_000, class: "input", placeholder: "No additional limit"
+    %p Each recipient submission counts once. The limit resets at midnight UTC.
+  .smtpRouting__samples
+    %h3 Domain exceptions
+    %p Group exact domains with the same routing order. Use the last group to add a rule. Remove a group to restore inherited routing.
+    - groups = @proposal.rules.keys.group_by { |domain| @proposal.rules[domain] }
+    - groups.merge([] => []).each_with_index do |(ids, domains), index|
+      - prefix = "groups[#{index}]"
+      %fieldset.smtpRouting__samples
+        %legend= ids.empty? ? "New exception" : "Exception #{index + 1}"
+        = text_area_tag "#{prefix}[domains]", domains.join("\n"), rows: 2, class: "input", "aria-label" => "Recipient domains #{index + 1}", placeholder: "outlook.com, hotmail.com", spellcheck: false
+        - options = @providers.map { |provider| [provider.name, provider.id] }
+        - (ids - @providers.map(&:id)).each { |id| options << ["Unavailable provider", id] }
+        - [ids.size, @providers.size].max.times do |position|
+          - label = position.zero? ? "Primary" : "Backup #{position}"
+          - field = "order_#{index}_#{position}"
+          = label_tag field, label
+          = select_tag "#{prefix}[providers][]", options_for_select(options, ids[position]), include_blank: "Choose provider", id: field, class: "input"
+        - if ids.any?
+          %label.smtpRouting__confirm
+            = check_box_tag "#{prefix}[remove]", "1"
+            Remove this exception
+  = render "samples"
+  .smtpRouting__actions
+    = submit_tag "Preview and review", class: "button"
+    %span Nothing changes until you confirm.

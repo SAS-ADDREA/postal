@@ -1,0 +1,70 @@
+- page_title << "SMTP routing"
+- owner = @credential || @server || organization
+- level = @credential ? "Credential" : (@server ? "Server" : "Organization")
+- if @server
+  = render "servers/sidebar", active_server: @server
+  = render "servers/header", active_nav: (@credential ? :credentials : :settings)
+  - unless @credential
+    = render "servers/settings_header", active_nav: :smtp_scope
+- else
+  .pageHeader
+    %h1.pageHeader__title
+      %span.pageHeader__titlePrevious= "#{organization.name} →"
+      SMTP routing
+  = render "organizations/nav", active_nav: :smtp_scope
+
+.smtpRouting.smtpProviders
+  .smtpRouting__heading
+    %div
+      %h2= "#{level} · #{owner.name}"
+      %p Exact recipient domains inherit their parent route unless listed here. Parent restrictions still apply.
+    %nav.smtpRouting__actions{ "aria-label" => "Related routing settings" }
+      - if @server
+        = link_to "Organization routing", organization_smtp_scope_path(organization), class: "u-link"
+      - if @credential
+        = link_to "Server routing", organization_server_smtp_scope_path(organization, @server), class: "u-link"
+      - elsif @server
+        = link_to "Credentials →", organization_server_credentials_path(organization, @server), class: "u-link"
+      - else
+        = link_to "Mail servers →", organization_root_path(organization), class: "u-link"
+  - if @error || @proposal.errors.any?
+    %p.smtpRouting__warning{ role: "alert" }= @error || @proposal.errors.full_messages.to_sentence
+  .smtpRouting__grid
+    .smtpRouting__card
+      - if @review
+        = render "review"
+      - elsif @editable
+        = render "editor"
+      - else
+        %h3 Check effective routing
+        - if @credential&.type == "SMTP-IP"
+          %p IP credentials inherit their server's routing.
+        - else
+          %p Instance administrators manage these rules.
+        = form_tag @path, method: :get do
+          = render "samples"
+          .smtpRouting__actions= submit_tag "Check route", class: "button"
+      - if @samples.any?
+        = render "decisions"
+    %aside.smtpRouting__side
+      .smtpRouting__card
+        %h3 Current settings
+        %p.smtpRouting__source= "#{pluralize(@scope.rules.size, 'local exception')}"
+        %p= @scope.daily_limit ? "#{@scope.used_today} of #{@scope.daily_limit} managed attempts today" : "No additional daily limit"
+        %ul.smtpRouting__tags
+          - @scope.rules.each_key do |domain|
+            %li= domain
+        - unless @scope.allowed_provider_ids.nil?
+          %p= "#{@scope.allowed_provider_ids.size} providers selected here"
+      .smtpRouting__note
+        %strong Fallback
+        %p Postal tries eligible providers in order. When all are unavailable, delivery waits. An unavailable relay never triggers a direct delivery.
+      - if @editable && @copies&.any? && !@review
+        .smtpRouting__card.smtpRouting__editor
+          %h3 Credential rotation
+          %p Review a copy of another credential’s routing and limit on this server. Usage and statistics stay separate.
+          = form_tag "#{@path}/preview" do
+            = hidden_field_tag :revision, @scope.revision
+            = select_tag :copy_from, options_from_collection_for_select(@copies, :uuid, :name), class: "input", "aria-label" => "Source credential"
+            .smtpRouting__actions= submit_tag "Preview copy", class: "button"
+  = render "statistics"

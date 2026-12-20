@@ -31,7 +31,9 @@ RSpec.describe SMTPSender do
       allow(endpoint).to receive(:finish_smtp_session)
       allow(endpoint).to receive(:reset_smtp_session)
       allow(endpoint).to receive(:smtp_client) do
-        Net::SMTP.new(endpoint.ip_address, endpoint.server.port)
+        client = Net::SMTP.new(endpoint.ip_address, endpoint.server.port)
+        allow(client).to receive(:started?).and_return(true)
+        client
       end
       endpoint
     end
@@ -330,6 +332,67 @@ RSpec.describe SMTPSender do
       allow(DNSResolver.local).to receive(:a).with("primary.test").and_return(["192.0.2.1"])
       allow(DNSResolver.local).to receive(:a).with("backup.test").and_return(["192.0.2.2"])
       expect(DNSResolver.local).not_to receive(:mx)
+    end
+
+    context "when the dequeuer processes scoped deliveries in the same batch" do
+      let(:state) { MessageDequeuer::State.new }
+      let(:application) { create(:credential, server: server) }
+      let(:scope) { SMTPRoutingScope.for(server.organization, server, application) }
+
+      before do
+        primary.update!(daily_limit: 10)
+        backup.update!(daily_limit: 10)
+        SMTPRoutingScope.for(server.organization).update!(allowed_provider_ids: [primary.id, backup.id], updated_by_id: 1)
+        scope.update!(rules: { "example.com" => [backup.id] }, updated_by_id: 1)
+      end
+
+      after { state.finished }
+
+      def deliver(credential)
+        outgoing = MessageFactory.outgoing(server, domain: domain, credential: credential)
+        queued = create(:queued_message, :locked, message: outgoing)
+        MessageDequeuer::OutgoingMessageProcessor.process(queued, logger: TestLogger.new, state: state)
+        outgoing
+      end
+
+      it "selects different providers and counts successes for each identity, despite matching domain and IP" do
+        other = create(:credential, server: server, type: "SMTP")
+        expect(deliver(other).deliveries.last.details).to include("primary.test")
+        expect(deliver(application).deliveries.last.details).to include("backup.test")
+        expect(SMTPProviderStatistic.where(server_id: server.id).order(:smtp_provider_id)
+                 .pluck(:credential_id, :smtp_provider_id, :accepted)).to eq([[other.id, primary.id, 1], [application.id, backup.id, 1]])
+      end
+
+      it "rechecks the policy for the same credential, ignoring the batch's old connection error" do
+        state.send_result = SendResult.new { |result| result.type = "SoftFail" }
+        expect(deliver(application).deliveries.last.details).to include("backup.test")
+        scope.update!(rules: { "example.com" => [primary.id] })
+        expect(deliver(application).deliveries.last.details).to include("primary.test")
+      end
+
+      context "when the primary connection initially fails" do
+        let(:smtp_start_error) do
+          failures = [SocketError]
+          proc { |endpoint| failures.shift if endpoint.server.hostname == "primary.test" }
+        end
+
+        it "retries the primary for the next delivery despite a live backup session" do
+          other = create(:credential, server: server)
+          expect(deliver(other).deliveries.last.details).to include("backup.test")
+          expect(deliver(other).deliveries.last.details).to include("primary.test")
+          expect([primary.reload.used_today, backup.reload.used_today]).to eq([1, 1])
+        end
+      end
+
+      it "defers an exhausted scope without charging the recipient or falling back to an unassigned relay" do
+        scope.update!(daily_limit: 1)
+        expect(deliver(application).deliveries.last.status).to eq("Sent")
+        second = deliver(application)
+        expect(second.deliveries.last.status).to eq("SoftFail")
+        expect(second.queued_message.attempts).to eq(0)
+        expect([primary.reload.used_today, backup.reload.used_today]).to eq([0, 1])
+        expect(SMTPProviderStatistic.find_by!(credential_id: application.id, smtp_provider_id: 0).deferred).to eq(1)
+      end
     end
 
     it "counts each completed submission on a reused connection" do

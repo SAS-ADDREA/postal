@@ -1,0 +1,24 @@
+.smtpStats
+  .smtpRouting__card.smtpStats__section
+    .smtpStats__row
+      %h3 Managed provider statistics
+      .smtpStats__period
+        - [7, 14, 30, 90].each do |period|
+          = link_to "#{period} days", "#{@path}?days=#{period}", "aria-current" => (period == @days ? "true" : nil)
+    %p= "#{@days} days through today (UTC) · #{@total.attempts} attempts · #{@total.accepted} accepted · #{@total.backup} via backup"
+    %p= "#{@total.deferred} deferred without a provider · #{@total.connection_failures} failed connections"
+    - if @by_provider.any?
+      .smtpStats__scroll
+        %table
+          %thead
+            %tr
+              - ["Provider", "Attempts", "Accepted", "Temporary", "Permanent", "Uncertain", "Backup"].each do |heading|
+                %th{ scope: "col" }= heading
+          %tbody
+            - @by_provider.each do |id, records|
+              - totals = SMTPProviderStatistic.totals(records)
+              %tr
+                %th{ scope: "row" }= @names.fetch(id, "Other provider")
+                - [:attempts, :accepted, :temporary, :permanent, :uncertain, :backup].each do |field|
+                  %td= totals.public_send(field)
+    %p Acceptance by a relay does not confirm delivery to the inbox.

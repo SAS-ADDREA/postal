@@ -7,7 +7,14 @@ Rails.application.routes.draw do
   match "/api/v1/messages/message" => "legacy_api/messages#message", via: [:get, :post, :patch, :put]
   match "/api/v1/messages/deliveries" => "legacy_api/messages#deliveries", via: [:get, :post, :patch, :put]
 
+  concern :smtp_scope do
+    resource :smtp_scope, path: "smtp-routing", only: [:show, :update] do
+      post :preview
+    end
+  end
+
   scope "org/:org_permalink", as: "organization" do
+    concerns :smtp_scope
     resources :domains, only: [:index, :new, :create, :destroy] do
       match :verify, on: :member, via: [:get, :post]
       get :setup, on: :member
@@ -27,7 +34,8 @@ Rails.application.routes.draw do
         post :toggle_ssl, on: :member
         post :check, on: :member
       end
-      resources :credentials
+      concerns :smtp_scope
+      resources :credentials, concerns: :smtp_scope
       resources :routes
       resources :http_endpoints
       resources :smtp_endpoints

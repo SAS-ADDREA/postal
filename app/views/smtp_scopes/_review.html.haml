@@ -1,0 +1,33 @@
+%h3 Review proposed changes
+- if @copied_from
+  %p= "Copied from #{@copied_from}. This replaces the target credential’s settings."
+- names = @providers.index_by(&:id)
+%p= @proposal.daily_limit ? "Daily limit of #{@proposal.daily_limit}" : "No additional daily limit"
+%p= @proposal.allowed_provider_ids.nil? ? "Inherit provider access" : "Allowed providers — #{@proposal.allowed_provider_ids.map { |id| names[id]&.name }.join(', ').presence || 'none'}"
+- if @proposal.rules.empty?
+  %p Inherit all domain routes.
+- @proposal.rules.each do |domain, ids|
+  %p
+    %strong= domain
+    = ids.map { |id| names[id]&.name }.join(" → ")
+- removed = @scope.rules.keys - @proposal.rules.keys
+- if removed.any?
+  %p.smtpRouting__warning= "Restore inherited routes for #{removed.join(', ')}."
+= form_tag @path, method: :patch do
+  = hidden_field_tag :revision, @scope.revision
+  = hidden_field_tag :daily_limit, @proposal.daily_limit
+  = hidden_field_tag :access, @proposal.allowed_provider_ids.nil? ? "inherit" : "restrict"
+  - Array(@proposal.allowed_provider_ids).each do |id|
+    = hidden_field_tag "allowed[]", id, id: nil
+  - @proposal.rules.each_with_index do |(domain, ids), index|
+    = hidden_field_tag "groups[#{index}][domains]", domain
+    - ids.each do |id|
+      = hidden_field_tag "groups[#{index}][providers][]", id, id: nil
+  = hidden_field_tag "groups[new][domains]", ""
+  = hidden_field_tag :sample_domains, @samples.join(", ")
+  %label.smtpRouting__confirm
+    = check_box_tag :confirm, "1", false, required: true
+    Apply these settings to this scope and its descendants.
+  .smtpRouting__actions
+    = submit_tag "Apply routing", class: "button"
+    = link_to "Cancel", @path, class: "u-link"

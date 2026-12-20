@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_002000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_090000) do
   create_table "additional_route_endpoints", id: :integer, charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.integer "route_id"
     t.string "endpoint_type"
@@ -286,7 +286,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_002000) do
     t.bigint "backup", default: 0, null: false
     t.bigint "connection_failures", default: 0, null: false
     t.bigint "deferred", default: 0, null: false
-    t.index ["day", "smtp_provider_id"], name: "smtp_provider_daily", unique: true
+    t.integer "organization_id", default: 0, null: false
+    t.integer "server_id", default: 0, null: false
+    t.integer "credential_id", default: 0, null: false
+    t.index ["day", "smtp_provider_id", "organization_id", "server_id", "credential_id"], name: "smtp_scope_daily", unique: true
+    t.index ["organization_id", "server_id", "credential_id", "day"], name: "smtp_scope_report"
   end
 
   create_table "smtp_providers", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
@@ -314,6 +318,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_002000) do
     t.integer "updated_by_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+  end
+
+  create_table "smtp_routing_scopes", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.integer "organization_id", null: false
+    t.integer "server_id", default: 0, null: false
+    t.integer "credential_id", default: 0, null: false
+    t.text "allowed_provider_ids"
+    t.text "rules", size: :medium
+    t.integer "daily_limit"
+    t.date "usage_day"
+    t.bigint "attempts", default: 0, null: false
+    t.integer "updated_by_id", null: false
+    t.integer "lock_version", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "server_id", "credential_id"], name: "smtp_scope_owner", unique: true
   end
 
   create_table "statistics", id: :integer, charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|

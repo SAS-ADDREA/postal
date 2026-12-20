@@ -137,6 +137,8 @@ class MessagesController < ApplicationController
         @message.add_to_message_queue(manual: true)
         flash[:notice] = "This message will be redelivered shortly."
       end
+      logger.info("Manual retry actor_id=#{current_user.id} server_id=#{@server.id} " \
+                  "message_id=#{@message.id} original_credential_id=#{@message.credential_id || 'none'}")
     else
       flash[:alert] = "This message is no longer available."
     end

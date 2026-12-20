@@ -4,6 +4,8 @@
     %li.navBar__item= link_to "Spam", [:spam, organization, @server], :class => ['navBar__link', active_nav == :spam ? 'is-active' : '']
     %li.navBar__item= link_to "Retention", [:retention, organization, @server], :class => ['navBar__link', active_nav == :retention ? 'is-active' : '']
     %li.navBar__item= link_to "Send Limit", [:limits, organization, @server], :class => ['navBar__link', active_nav == :limits ? 'is-active' : '']
+    - if SMTPRoutingScope.visible_to?(current_user, organization)
+      %li.navBar__item= link_to "SMTP routing", organization_server_smtp_scope_path(organization, @server), class: ["navBar__link", active_nav == :smtp_scope ? "is-active" : ""]
     - if Postal.ip_pools?
       %li.navBar__item= link_to "IP Rules", [organization, @server, :ip_pool_rules], :class => ['navBar__link', active_nav == :ip_pool_rules ? 'is-active' : '']
     - if current_user.admin?

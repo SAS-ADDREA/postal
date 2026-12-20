@@ -1,0 +1,4 @@
+.smtpRouting__samples
+  = label_tag :sample_domains, "Preview delivery"
+  %p Enter up to 10 recipient domains separated by commas. This checks routes without sending mail or reserving quota.
+  = text_field_tag :sample_domains, @samples.join(", "), class: "input", spellcheck: false, placeholder: "outlook.com, company.example"

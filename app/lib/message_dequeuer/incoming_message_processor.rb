@@ -158,16 +158,22 @@ module MessageDequeuer
     end
 
     def send_message_to_sender
+      endpoint = queued_message.message.endpoint
+      if endpoint.is_a?(AddressEndpoint)
+        sender = routed_sender(endpoint.domain, nil, rcpt_to: endpoint.address)
+        @result = sender.send_message(queued_message.message)
+        return
+      end
+
+      # Explicit endpoints keep their own batch-level connection result.
       @result = @state.send_result
       return if @result
 
-      case queued_message.message.endpoint
+      case endpoint
       when SMTPEndpoint
-        sender = @state.sender_for(SMTPSender, queued_message.message.recipient_domain, nil, servers: [queued_message.message.endpoint.to_smtp_client_server])
+        sender = @state.sender_for(SMTPSender, queued_message.message.recipient_domain, nil, servers: [endpoint.to_smtp_client_server])
       when HTTPEndpoint
-        sender = @state.sender_for(HTTPSender, queued_message.message.endpoint)
-      when AddressEndpoint
-        sender = @state.sender_for(SMTPSender, queued_message.message.endpoint.domain, nil, rcpt_to: queued_message.message.endpoint.address)
+        sender = @state.sender_for(HTTPSender, endpoint)
       else
         log "invalid endpoint for route (#{queued_message.message.endpoint_type})"
         create_delivery "HardFail", details: "Invalid endpoint for route."

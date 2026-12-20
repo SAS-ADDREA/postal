@@ -7,8 +7,9 @@ class SMTPSender < BaseSender
   # @param domain [String] the domain to send mesages to
   # @param source_ip_address [IPAddress] the IP address to send messages from
   # @param log_id [String] an ID to use when logging requests
-  def initialize(domain, source_ip_address = nil, servers: nil, log_id: nil, rcpt_to: nil)
+  def initialize(domain, source_ip_address = nil, servers: nil, log_id: nil, rcpt_to: nil, decision: nil)
     super()
+    @decision = decision
     @domain = domain
     @source_ip_address = source_ip_address
     @rcpt_to = rcpt_to
@@ -40,7 +41,7 @@ class SMTPSender < BaseSender
         if @provider_queue
           r.retry = 15.minutes.to_i
           r.provider_deferred = true
-          SMTPProviderStatistic.record(SMTPProviderStatistic::UNASSIGNED, :deferred)
+          provider_statistics.record(SMTPProviderStatistic::UNASSIGNED, :deferred)
           r.details = "No provider could submit this message. Check provider status, connections and daily limits."
           r.output = @connection_errors.join(", ")
           next
@@ -73,9 +74,18 @@ class SMTPSender < BaseSender
     result = send_message_to_smtp_client(raw_message, mail_from, rcpt_to)
     if @provider
       event = result.submission_uncertain ? :uncertain : result.type
-      SMTPProviderStatistic.record(@provider.id, event, backup: @provider.id != @primary_provider_id)
+      provider_statistics.record(@provider.id, event, backup: @provider.id != @primary_provider_id)
     end
     result
+  end
+
+  # A fallback or failed session must not displace the first eligible provider
+  # on the next delivery. The cache key already includes the route identity.
+  def reusable?
+    return false unless @current_endpoint
+    return false if @provider_queue && @decision && @provider.id != @decision.candidates.first&.id
+
+    @current_endpoint.smtp_client&.started?
   end
 
   def finish
@@ -172,7 +182,27 @@ class SMTPSender < BaseSender
     message.rcpt_to
   end
 
+  def provider_statistics
+    @decision || SMTPProviderStatistic
+  end
+
   def delivery_servers
+    if @decision
+      case @decision.route
+      when :provider
+        @primary_provider_id = @decision.primary_provider_id
+        @provider_queue = @decision.candidates.dup
+      when :relay
+        return self.class.smtp_relays || []
+      when :direct
+        return resolve_mx_records_for_domain
+      else
+        @provider_queue = [] if @decision.managed?
+        @connection_errors << "No valid SMTP route available"
+      end
+      return []
+    end
+
     relays = self.class.smtp_relays
     policy = SMTPRoutingPolicy.current
     case policy.route_for(@domain, relays: relays)
@@ -213,14 +243,18 @@ class SMTPSender < BaseSender
       rescue Resolv::ResolvError, SocketError, Timeout::Error
         @connection_errors << "Provider DNS lookup failed"
       end
-      SMTPProviderStatistic.record(@provider.id, :connection_failures)
+      provider_statistics.record(@provider.id, :connection_failures)
     end
     @connection_errors << "No SMTP provider available"
     false
   end
 
+  def reserve_attempt
+    @decision ? @decision.reserve!(@provider) : @provider.reserve_attempt!
+  end
+
   def reserve_provider
-    until @provider.reserve_attempt!
+    until reserve_attempt
       @current_endpoint.finish_smtp_session
       @current_endpoint = nil
       break unless connect_next_provider

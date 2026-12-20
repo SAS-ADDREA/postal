@@ -210,10 +210,16 @@ RSpec.describe QueuedMessage do
       context "when there is a batch key" do
         let(:batch_key) { "1234" }
 
+        it "does not lock another server's messages even with the same legacy batch key" do
+          foreign = create(:queued_message, batch_key: batch_key, ip_address: nil)
+          expect(queued_message.batchable_messages).to be_empty
+          expect(foreign.reload).not_to be_locked
+        end
+
         it "finds and locks messages with the same batch key and IP address up to the limit specified" do
-          other_message1 = create(:queued_message, batch_key: batch_key, ip_address: nil)
-          other_message2 = create(:queued_message, batch_key: batch_key, ip_address: nil)
-          create(:queued_message, batch_key: batch_key, ip_address: nil)
+          other_message1 = create(:queued_message, server: queued_message.server, batch_key: batch_key, ip_address: nil)
+          other_message2 = create(:queued_message, server: queued_message.server, batch_key: batch_key, ip_address: nil)
+          create(:queued_message, server: queued_message.server, batch_key: batch_key, ip_address: nil)
 
           messages = queued_message.batchable_messages(2)
           expect(messages).to eq [other_message1, other_message2]
@@ -221,17 +227,17 @@ RSpec.describe QueuedMessage do
         end
 
         it "does not find messages with a different batch key" do
-          create(:queued_message, batch_key: "5678", ip_address: nil)
+          create(:queued_message, server: queued_message.server, batch_key: "5678", ip_address: nil)
           expect(queued_message.batchable_messages).to eq []
         end
 
         it "does not find messages that are not queued for sending yet" do
-          create(:queued_message, batch_key: batch_key, ip_address: nil, retry_after: 1.minute.from_now)
+          create(:queued_message, server: queued_message.server, batch_key: batch_key, ip_address: nil, retry_after: 1.minute.from_now)
           expect(queued_message.batchable_messages).to eq []
         end
 
         it "does not find messages that are for a different IP address" do
-          create(:queued_message, batch_key: batch_key, ip_address: create(:ip_address))
+          create(:queued_message, server: queued_message.server, batch_key: batch_key, ip_address: create(:ip_address))
           expect(queued_message.batchable_messages).to eq []
         end
       end

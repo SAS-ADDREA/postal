@@ -9,14 +9,15 @@ class SMTPProviderStatistic < ApplicationRecord
 
   # One atomic increment per completed event. Only fixed column names enter SQL.
   # A failed write after DATA must never change the SMTP result or cause a retry.
-  def self.record(provider_id, event, backup: false)
+  def self.record(provider_id, event, backup: false, organization_id: 0, server_id: 0, credential_id: 0)
     counter = OUTCOMES.fetch(event, event)
     counters = [counter]
     counters << :backup if backup
     increments = COUNTERS.intersection(counters)
     raise ArgumentError if increments.empty?
 
-    attributes = { smtp_provider_id: provider_id, day: Time.now.utc.to_date }
+    attributes = { smtp_provider_id: provider_id, day: Time.now.utc.to_date,
+                   organization_id: organization_id, server_id: server_id, credential_id: credential_id }
     updates = increments.map do |field|
       attributes[field] = 1
       "#{field} = #{field} + 1"
@@ -25,6 +26,14 @@ class SMTPProviderStatistic < ApplicationRecord
   rescue StandardError => e
     Postal.logger.error "SMTP provider statistics unavailable (#{e.class})"
     nil
+  end
+
+  # Keep the number of records loaded by the UI independent of the number
+  # of credentials. Only the global chart needs a separate row for each day.
+  def self.report(daily: false)
+    keys = daily ? [:day, :smtp_provider_id] : [:smtp_provider_id]
+    sums = COUNTERS.map { |key| arel_table[key].sum.as(key.to_s) }
+    group(*keys).select(*keys, *sums)
   end
 
   def self.totals(rows)

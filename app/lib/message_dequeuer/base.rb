@@ -67,6 +67,15 @@ module MessageDequeuer
       stop_processing
     end
 
+    # Resolve before looking up a cached sender. A batch can include messages
+    # from different credentials, or straddle a change of routing policy.
+    def routed_sender(domain, ip_address, credential: nil, **options)
+      server = queued_message.server
+      decision = SMTPRouteDecision.resolve(organization: server.organization, server: server,
+                                           credential: credential, domain: domain)
+      @state.sender_for(SMTPSender, domain, ip_address, decision: decision, **options)
+    end
+
     def requeue_delivery
       if @result.provider_deferred
         # Provider capacity is independent of the recipient's delivery attempts.

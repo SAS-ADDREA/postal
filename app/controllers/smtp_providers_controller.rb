@@ -17,7 +17,7 @@ class SMTPProvidersController < ApplicationController
     @days = { "7" => 7, "14" => 14, "30" => 30, "90" => 90 }.fetch(params[:days], 14)
     today = Time.now.utc.to_date
     @range = (today - (@days - 1))..today
-    rows = SMTPProviderStatistic.where(day: @range).to_a
+    rows = SMTPProviderStatistic.where(day: @range).report(daily: true).to_a
     by_provider = rows.group_by(&:smtp_provider_id)
     by_provider.delete(SMTPProviderStatistic::UNASSIGNED)
     @names = SMTPProvider.ordered.pluck(:id, :name).to_h

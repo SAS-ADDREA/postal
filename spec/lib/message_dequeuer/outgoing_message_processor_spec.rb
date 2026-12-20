@@ -85,8 +85,30 @@ module MessageDequeuer
       end
     end
 
+    context "when the credential is no longer valid for this server" do
+      let(:queued_message) { create(:queued_message, :locked, message: message, manual: true) }
+
+      it "holds orphaned messages even on a manual release" do
+        queued_message.message.credential # warm the unscoped legacy memoization
+        credential.destroy!
+        expect(state).not_to receive(:sender_for)
+        processor.process
+        expect(message.reload.status).to eq("Held")
+        expect(message.deliveries.last.details).to include("Original credential")
+        expect(queued_message).to be_destroyed
+      end
+
+      it "holds a message that references another server's credential" do
+        message.update(credential_id: create(:credential).id)
+        expect(state).not_to receive(:sender_for)
+        processor.process
+        expect(message.reload.status).to eq("Held")
+        expect(queued_message).to be_destroyed
+      end
+    end
+
     context "when the credential says to hold the message" do
-      let(:credential) { create(:credential, hold: true) }
+      let(:credential) { create(:credential, server: server, hold: true) }
 
       context "when the message was queued manually" do
         let(:queued_message) { create(:queued_message, :locked, message: message, manual: true) }
@@ -383,7 +405,7 @@ module MessageDequeuer
         it "gets a sender from the state and sends the message to it" do
           mocked_sender = double("SMTPSender")
           expect(mocked_sender).to receive(:send_message).with(queued_message.message).and_return(send_result)
-          expect(state).to receive(:sender_for).with(SMTPSender, message.recipient_domain, ip).and_return(mocked_sender)
+          expect(state).to receive(:sender_for).with(SMTPSender, message.recipient_domain, ip, decision: kind_of(SMTPRouteDecision)).and_return(mocked_sender)
 
           processor.process
         end
@@ -393,7 +415,7 @@ module MessageDequeuer
         it "gets a sender from the state and sends the message to it" do
           mocked_sender = double("SMTPSender")
           expect(mocked_sender).to receive(:send_message).with(queued_message.message).and_return(send_result)
-          expect(state).to receive(:sender_for).with(SMTPSender, message.recipient_domain, nil).and_return(mocked_sender)
+          expect(state).to receive(:sender_for).with(SMTPSender, message.recipient_domain, nil, decision: kind_of(SMTPRouteDecision)).and_return(mocked_sender)
 
           processor.process
         end

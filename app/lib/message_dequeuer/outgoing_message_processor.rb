@@ -8,7 +8,7 @@ module MessageDequeuer
         check_domain
         check_rcpt_to
         add_tag
-        hold_if_credential_is_set_to_hold
+        check_credential
         hold_if_recipient_on_suppression_list
         parse_content
         inspect_message
@@ -55,13 +55,21 @@ module MessageDequeuer
       queued_message.message.update(tag: tag.last)
     end
 
-    def hold_if_credential_is_set_to_hold
-      return if queued_message.manual?
-      return if queued_message.message.credential.nil?
-      return unless queued_message.message.credential.hold?
+    def check_credential
+      id = queued_message.message.credential_id
+      return if id.nil? # Web UI and system-generated messages can have no credential.
 
-      log "credential wants us to hold messages, holding"
-      create_delivery "Held", details: "Credential is configured to hold all messages authenticated by it."
+      @credential = Credential.uncached { queued_message.server.credentials.find_by(id: id) }
+      if @credential.nil?
+        # A manual release may bypass the ordinary hold flag, never revocation.
+        log "credential no longer belongs to this server, holding"
+        create_delivery "Held", details: "Original credential is no longer available on this server."
+      elsif !queued_message.manual? && @credential.hold?
+        log "credential wants us to hold messages, holding"
+        create_delivery "Held", details: "Credential is configured to hold all messages authenticated by it."
+      else
+        return
+      end
       remove_from_queue
       stop_processing
     end
@@ -132,17 +140,9 @@ module MessageDequeuer
     end
 
     def send_message_to_sender
-      @result = @state.send_result
-      return if @result
-
-      sender = @state.sender_for(SMTPSender,
-                                 queued_message.message.recipient_domain,
-                                 queued_message.ip_address)
-
+      sender = routed_sender(queued_message.message.recipient_domain, queued_message.ip_address,
+                             credential: @credential)
       @result = sender.send_message(queued_message.message)
-      return unless @result.connect_error
-
-      @state.send_result = @result
     end
 
     def add_recipient_to_suppression_list_on_too_many_hard_fails

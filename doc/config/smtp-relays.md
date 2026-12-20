@@ -54,7 +54,7 @@ The example selects `relay` for the first two domains and `direct` for the other
 
 Run the main database migration `20261219220000` before starting the updated web and delivery processes. Build the web assets with the application image. Upgrade every worker before changing rules. Older workers ignore the admin policy and may use a global relay.
 
-Sign in as a Postal administrator and open **SMTP routing** at `/smtp-routing`. The selection applies to every organization. Explicit SMTP endpoints always have priority.
+Sign in as a Postal administrator and open **SMTP routing** at `/smtp-routing`. The selection is the default for all organizations. Explicit SMTP endpoints always have priority.
 
 | Mode | Ordinary delivery |
 | --- | --- |
@@ -85,7 +85,7 @@ Apply migration `20261219233000` after the routing policy migration. Upgrade eve
 3. Enable the provider. Choose **All selected domains** or restrict eligibility to a subset. For fallback, enable another provider covering the same domains. Lower priority numbers go first, then older IDs. The page checks local configuration, not remote reachability or account authorization.
 4. In **SMTP routing**, select **Managed providers** and list the exact recipient domains to protect. Preview the ordered candidates and confirm. This mode is independent of `postal.smtp_relays`. Unlisted domains go direct. Explicit SMTP endpoints always have priority.
 
-Each selected domain must have a configured, enabled provider at activation. Updates on the provider page affect all organizations using this mode. Provider eligibility is read for each new SMTP session. An existing session must recheck the provider revision before each reservation. A submission already authorized can finish. Pausing all providers leaves the protected domains queued without global or direct fallback.
+Each selected domain must have a configured, enabled provider at activation. Updates on the provider page affect all organizations using this mode. Provider eligibility is read for each queued delivery. An existing session must recheck the provider revision before each reservation. A submission already authorized can finish. Pausing all providers leaves the protected domains queued without global or direct fallback.
 
 ### Limits and delivery semantics
 
@@ -101,6 +101,32 @@ Apply main database migration `20261220002000` and update all workers and web pr
 
 - Each finished submission records one outcome on the day it finishes. Retries count separately, even in a reused session. Acceptance rate is the share of recorded attempts accepted by the relay. Acceptance cannot establish inbox placement or exclude later bounces.
 - Temporary and permanent follow Postal's soft and hard delivery classifications. Read timeouts and unexpected submission errors are uncertain. A backup attempt uses a provider other than the first enabled match for the domain in the session's routing snapshot, including when that first match has no capacity or credentials. Backup attempts are already included in the outcome totals.
-- One failed connection is counted when no endpoint for an attempted provider connects. A deferral is a queue event when no provider can submit. Deferrals belong to the overall view only. Both are excluded from attempts. Direct, legacy and explicitly addressed SMTP sessions never contribute.
+- One failed connection is counted when no endpoint for an attempted provider connects. A deferral is a queue event when no provider can submit. Deferrals belong to scope totals only. Both are excluded from attempts. Direct, legacy and explicitly addressed SMTP sessions never contribute.
 - Quota slots are charged before submission. A process interruption, preparation failure, UTC rollover or statistics write failure can make quota and recorded results differ. Statistics are best effort. A failed write is logged without the SMTP reply and never changes the delivery decision.
-- Daily aggregates store a numeric provider ID and counters only. No recipient address, domain, credentials, SMTP text or message content is collected. Renamed providers show their current name. Deleted providers retain their own history by ID. The 90-day display window does not purge older rows. No history is reconstructed. Reverting the migration drops all aggregates. Revert web and workers first.
+- Daily aggregates store the day, numeric provider and scope IDs, and counters. No recipient address, domain, credentials, SMTP text or message content is collected. Renamed providers show their current name. Deleted providers retain their own history by ID. The 90-day display window does not purge older rows. No history is reconstructed. Reverting the migration drops all aggregates. Revert web and workers first.
+
+## Routing by organization, server and credential
+
+Back up the main database and pause delivery before applying migration `20261220090000`. Upgrade all web processes and workers together. Older workers ignore local policies. The migration preserves global history with zero scope IDs. The down migration refuses to discard local rules or attributed statistics. Restore a consistent database backup and matching application version if a rollback is needed after activation.
+
+| Level | Where to configure it | Effect |
+| --- | --- | --- |
+| Global | SMTP routing | Default route, managed provider inventory, connection aliases and account quotas |
+| Organization | Organization → SMTP routing | Shared provider access, exceptions and daily limit for all its servers |
+| Server | Settings → SMTP routing | Additional constraints and domain rules for one mail server |
+| Credential | Credentials → SMTP routing & statistics | Overrides for one SMTP or API credential on that server |
+
+Only instance administrators can apply changes. Members with access to all servers can inspect routes and statistics inside their organization. Restricted memberships cannot open these pages. An SMTP credential identifies the submitting application. It never grants access to the management interface or changes the existing server API permissions.
+
+### How a delivery is selected
+
+Postal uses the exact recipient domain on the envelope. Each domain inherits independently. A matching local exception requires managed providers even when the global default is direct. The most specific matching rule supplies the order. The eligible set must satisfy every ancestor's matching rule and allocation, and the provider's domain restrictions. A child cannot turn a mandatory managed relay into direct delivery.
+
+For example, allocate A and B to the organization. Add a server exception for `outlook.com` in order A, B. Give the Calendar credential an exception with B only. Calendar waits if B cannot submit. Other credentials on that server can use A then B. Both inherit the default for `outlook.fr` until someone configures that domain explicitly.
+
+- Inherit access leaves the parent allocation unchanged. Restricting access with no providers selected blocks managed submissions. It does not block direct delivery or the separate legacy relay pool on other routes.
+- Removing one exception restores inheritance for those domains. Preview up to ten domains to compare current and proposed routes before confirmation. Previews never reserve capacity or open a connection. A parent edit may make an existing child rule unavailable. Review affected children after changing allocations.
+- Without a credential, Postal uses the server and organization. IP credentials inherit their server rules. A queued message whose original credential is missing or belongs to another server is held, even on manual release. When rotating, preview a copy from another credential on the same server. Counters and history stay with the original identity.
+- Incoming address forwarding follows the server policy. Explicit SMTP endpoints and HTTP routes retain their own destinations.
+- Each managed submission reserves capacity in one transaction on the provider and all saved scopes. Local counters start when a scope is first saved. A blank limit adds no cap. All quotas reset at midnight UTC. A failed reservation never consumes a partial quota. An unavailable managed route waits without direct fallback.
+- New statistics roll up from credential to server, organization and global reports. Historical global-only rows stay global. Direct and legacy traffic remain outside managed statistics.

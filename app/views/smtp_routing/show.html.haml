@@ -9,7 +9,8 @@
   .smtpRouting__heading
     %div
       %h2= @review ? "Review delivery changes" : "Choose how mail leaves Postal"
-      %p Applies to every organization. Explicit SMTP endpoints always take priority.
+      %p Default for all organizations. Explicit SMTP endpoints take priority.
+      %p= link_to "Choose an organization to review local routing →", root_path, class: "u-link"
     %span.smtpRouting__step= @review ? "2 / 2   Review" : "1 / 2   Configure"
 
   - if @error
@@ -51,7 +52,7 @@
             = render "proposal"
             %label.smtpRouting__confirm
               = check_box_tag :confirm, "1", false, required: true
-              Apply these settings across all organizations for new delivery sessions.
+              Apply this default across organizations. Local domain rules still apply.
             = submit_tag "Apply routing", class: "button", data: { disable_with: "Applying…" }
         - else
           %p.smtpRouting__warning= @proposal.errors.full_messages.first

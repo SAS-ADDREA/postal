@@ -1,0 +1,21 @@
+%table.smtpRouting__comparison
+  %caption Delivery preview
+  %thead
+    %tr
+      %th Recipient
+      %th Current
+      - if @review
+        %th Proposed
+  %tbody
+    - @samples.each do |domain|
+      %tr
+        %td= domain
+        - (@review ? [nil, @proposal] : [nil]).each do |draft|
+          - decision = SMTPRouteDecision.resolve(organization: organization, server: @server, credential: @credential, domain: domain, draft: draft)
+          %td
+            %small= decision.source
+            %div
+              - if decision.route == :provider && current_user.admin?
+                = decision.candidates.map(&:name).join(" → ")
+              - else
+                = { provider: "Managed relay", direct: "Direct MX", relay: "Relay", unavailable: "Unavailable" }.fetch(decision.route)
